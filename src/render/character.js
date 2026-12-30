@@ -101,6 +101,11 @@ const KEYS_BH = { side: KEYS.side.map(mirrorKey), underhand: KEYS.underhand.map(
 
 function lookOf(id) { return HERO_LOOKS[id] || DEFAULT_LOOK; }
 
+/** Высота голеностопа: на носке (pitch > 0) пятка и лодыжка поднимаются. */
+const ankZ = f => (D.ankle + 0.13 * Math.sin(Math.max(0, f.pitch))) * K;
+/** Насколько движение совпадает с направлением стоп: 1 — вперёд, −1 — спиной. */
+const vdirOf = (v, sp, yaw) => (sp > 0.1 ? (v[0] * Math.cos(yaw) + v[1] * Math.sin(yaw)) / sp : 0);
+
 export function createCharacters(ctx, project, camera) {
   const states = new WeakMap();
 
@@ -113,8 +118,8 @@ export function createCharacters(ctx, project, camera) {
         yawL: new Spring(0), yawU: new Spring(0), headYaw: new Spring(0), headPitch: new Spring(0),
         bodyZ: new Spring(0), gaitW: new Spring(0), swW: new Spring(0), swExact: new Spring(0),
         hand: new Spring3([0.25, 0.3, 1.3]), rdir: new Spring3([0.2, 0.2, 1]), handL: new Spring3([0.25, -0.28, 1.15]),
-        footR: new Spring3([0.08, 0.22, 0]), footL: new Spring3([-0.04, -0.22, 0]), pelvis: new Spring3([0, 0, 0]),
-        phase: Math.random(), lastV: [0, 0], acc: new Spring3([0, 0, 0]),
+        bobS: new Spring(0), sway: new Spring(0), pelvis: new Spring3([0, 0, 0]),
+        phase: Math.random(), lastV: [0, 0], feet: null, fall: 0, acc: new Spring3([0, 0, 0]),
         rec: null, lastWhiff: null, split: -1, splitCool: 0, pointT: 0, lastPhase: '', airborne: false,
         trail: [], sk: null, look, time: Math.random() * 10,
         // вторичная динамика
@@ -173,7 +178,7 @@ export function createCharacters(ctx, project, camera) {
     const rec = st.rec;
     if (rec) {
       if (rec.src === p.swing && p.swing) rec.t = p.swing.t; else rec.t += dt;
-      if (rec.t > rec.contactAt + (rec.end || 0.36)) st.rec = null;
+      if (rec.t > rec.contactAt + (rec.end || 0.44)) st.rec = null;
     }
     // кончился розыгрыш — замах гаснет
     if (st.rec && !p.swing && game.phase !== 'rally' && !st.rec.serve && st.rec.t < st.rec.contactAt) st.rec = null;
@@ -213,11 +218,11 @@ export function createCharacters(ctx, project, camera) {
     const shuffle = lat > 0.72 && speed < 3.9;
     const moveAng = Math.atan2(vNet[1], vNet[0]);
     let yawL = gaitTarget * (shuffle ? 0.22 * Math.sign(vNet[1]) : clamp(moveAng * 0.5, -1.15, 1.15));
-    const bob = 0.5 + 0.5 * Math.sin(st.time * 2 * Math.PI * 1.7); // покачивание на носках
+    const bob = 0.5 + 0.5 * Math.sin(st.time * 2 * Math.PI * (game.phase === 'rally' ? 1.7 : 0.55)); // покачивание на носках
     let crouch = 0.09 + 0.018 * bob * (1 - gW) + splitCrouch;
-    let lean = 0.14 + gW * 0.12 + clamp(acc[0] * 0.014 + vNet[0] * 0.035, -0.25, 0.34);
-    let roll = clamp(acc[1] * 0.012 + vNet[1] * 0.028, -0.26, 0.26) * (shuffle ? 0.6 : 1);
-    let arch = 0;
+    let lean = 0.14 + gW * 0.12 + clamp(acc[0] * 0.021 + vNet[0] * 0.03, -0.3, 0.4);
+    let roll = clamp(acc[1] * 0.018 + vNet[1] * 0.022, -0.3, 0.3) * (shuffle ? 0.6 : 1);
+    let arch = 0.012 * Math.sin(st.time * 2.3) * (1 - gW);            // дыхание
     let W = 0.23 + splitW + (shuffle ? 0.06 : 0);
     let fR = 0.08, fL = -0.06; // стойка: правая (ракеточная) нога чуть впереди
     let hand = [0.3, 0.38, 1.14], rdir = [0.42, 0.35, 0.85], handL = [0.26, -0.28, 1.12];
@@ -225,9 +230,12 @@ export function createCharacters(ctx, project, camera) {
     let handOmega = 13;
     // бег: работа рук, корпус вперёд
     if (gW > 0.01) {
-      const ph = Math.sin(st.phase * 2 * Math.PI);
-      hand = V.lerp(hand, [0.24 - 0.1 * ph, 0.34, 1.22], gW);
-      handL = V.lerp(handL, [0.08 + 0.3 * ph, -0.27, 1.0 + 0.08 * Math.abs(ph)], gW);
+      // руки идут в противофазе с ногами: правая нога впереди — впереди левая рука
+      const ph = Math.cos(st.phase * 2 * Math.PI) * (shuffle ? 0.3 : 1);
+      hand = V.lerp(hand, [0.22 - 0.15 * ph, 0.33 - 0.03 * ph, 1.2 - 0.05 * ph], gW);
+      handL = V.lerp(handL, [0.06 + 0.3 * ph, -0.25 + 0.06 * Math.max(0, ph), 0.98 + 0.16 * Math.max(0, ph)], gW);
+      const tw = 0.15 * ph * gW * Math.max(0, speed > 0.1 ? vNet[0] / speed : 0);
+      yawL -= tw; yawU += tw * 1.1;                                       // таз и плечи скручиваются навстречу
       arch += 0.06 * gW;
     }
     // подготовка к удару: волан летит ко мне
@@ -313,7 +321,7 @@ export function createCharacters(ctx, project, camera) {
       else if (rec.t < C) ph = 0.4 + 0.15 * easeInQuad((rec.t - wind) / Math.max(1e-3, strike));
       // контакт держим один шаг симуляции (1/120 с): удар засчитывается чуть позже contactAt,
       // и без паузы ракетка уже улетала бы в проводку
-      else ph = 0.55 + 0.45 * easeOutCubic(Math.max(0, rec.t - C - 0.0095) / 0.32);
+      else ph = 0.55 + 0.45 * easeOutCubic(Math.max(0, rec.t - C - 0.0095) / 0.4);
       swPh = ph;
       let keys = KEYS[rec.kind] || KEYS.overhead;
       if (rec.kind === 'overhead' && (rec.type === 'smash' || rec.jump)) keys = KEYS.smash;
@@ -333,7 +341,7 @@ export function createCharacters(ctx, project, camera) {
         const Ck = V.scale(Cl, 1 / K);
         const low0 = clamp(0.75 - Cl[2] / K, 0, 0.6);
         let shl = [0.1 + low0 * 0.3, rec.backhand ? -0.12 : 0.2, D.hipZ - 0.1 + D.spine - 0.05 - (rec.lunge ? 0.25 : 0) - low0 * 0.5];
-        if (rec.lunge) { const l = Math.hypot(Ck[0], Ck[1]) || 1; shl = [shl[0] + Ck[0] / l * 0.3, shl[1] + Ck[1] / l * 0.3, shl[2]]; }
+        if (rec.lunge) { const l = Math.hypot(Ck[0], Ck[1]) || 1; shl = [shl[0] + Ck[0] / l * 0.5, shl[1] + Ck[1] / l * 0.5, shl[2]]; }
         const u = V.norm(V.sub(Ck, shl));
         const rd = V.norm(V.lerp(V.norm(kc.slice(3, 6)), u, 0.75));
         let hc = V.madd(Ck, rd, -D.racketHead);
@@ -367,7 +375,11 @@ export function createCharacters(ctx, project, camera) {
       if (rec.kind === 'overhead') headPitch = Math.min(headPitch, -0.32 * (1 - smoothstep(0.55, 0.8, ph)));
       // разворот ног к волану на ударе
       if (Cl && rec.kind !== 'overhead' && rec.kind !== 'serve') yawL = lerp(yawL, clamp(Math.atan2(Cl[1], Math.max(0.2, Cl[0])) * 0.5, -0.7, 0.7), 0.7);
-      if (rec.kind === 'overhead') yawL = lerp(yawL, -0.6, smoothstep(0, 0.4, ph) * (1 - smoothstep(0.55, 0.9, ph)));
+      // таз раскрывается раньше плеч и руки: сила идёт от ног
+      if (rec.kind === 'overhead') yawL = lerp(yawL, -0.75, smoothstep(0, 0.36, ph) * (1 - smoothstep(0.42, 0.72, ph)));
+      // после удара сверху вес переходит вперёд: ракеточная нога делает шаг к сетке
+      if (rec.kind === 'overhead' && !rec.whiff && ph > 0.5) { const k = smoothstep(0.5, 0.75, ph); fR = lerp(fR, 0.42, k); fL = lerp(fL, -0.2, k); }
+      else if (rec.kind === 'overhead' && ph < 0.5) { fR = -0.28; fL = 0.2; }   // замах — вес на задней ноге
     }
     // выпад держим и на восстановлении
     if (!rec && p.action === 'recover' && p.lastSwing && p.lastSwing.lunge) lungeK = 1;
@@ -388,10 +400,11 @@ export function createCharacters(ctx, project, camera) {
       }
       dir = dir || [1, 0];
       const pr = [-dir[1], dir[0]];
-      feetR = [dir[0] * 0.86 + pr[0] * 0.12, dir[1] * 0.86 + pr[1] * 0.12 + 0.08];
+      feetR = [dir[0] * 0.95 + pr[0] * 0.12, dir[1] * 0.95 + pr[1] * 0.12 + 0.08];
       feetL = [-dir[0] * 0.48 - pr[0] * 0.16, -dir[1] * 0.48 - pr[1] * 0.16 - 0.1];
-      pelvisOff = [dir[0] * 0.22, dir[1] * 0.22, 0];
-      crouch = 0.33; lean = 0.32; arch = 0.04;
+      if (rec && rec.C) st.lungeD = clamp(Math.hypot(...toNet(rec.C.x, rec.C.y)) / K - 0.72, 0.18, 0.5); // корпус подаётся за рукой
+      pelvisOff = [dir[0] * (st.lungeD || 0.22), dir[1] * (st.lungeD || 0.22), 0];
+      crouch = 0.36; lean = 0.46; arch = 0.06;
       // свободная рука уходит назад для баланса
       handL = V.lerp(handL, [-dir[0] * 0.3 - 0.05, -0.42, 1.05], 0.75);
       yawL = clamp(Math.atan2(dir[1], dir[0]) * 0.7, -1.0, 1.0);
@@ -426,55 +439,77 @@ export function createCharacters(ctx, project, camera) {
     const ar = lerp(arS, arch, ex);
     // корпус на ударе тоже идёт точно по сплайну ключей (иначе плечо запаздывает и ракетка не дотягивается)
     const yU = lerp(yUs, yawU, ex * 0.85), ln = lerp(lnS, lean, ex * 0.85), cr = lerp(crS, crouch + jumpCrouch, ex * 0.6); // на ударе прогиб точно по ключам — плечо там, где его ждёт подгонка контакта
-    const pv = st.pelvis.step(pelvisOff, 14, dt);
+    const pv = st.pelvis.step(pelvisOff, lungeK && rec ? 30 : 11, dt);
     const zPrev = st.bodyZ.x;
     const bzS = Math.max(0, st.bodyZ.step(p.z + hop, 30, dt));
     const bz = rec && rec.jump ? lerp(bzS, p.z + hop, ex) : bzS; // в прыжке высота тела — точно как в симуляции
     // приземление: амортизация
-    if (st.airborne && bz < 0.015 && zPrev >= bz) { st.crouch.kick(1.6); st.airborne = false; }
-    if (bz > 0.08) st.airborne = true;
+    if (dt > 0 && bz < zPrev) st.fall = Math.max(st.fall, (zPrev - bz) / dt);
+    if (st.airborne && bz < 0.015 && zPrev >= bz) { st.crouch.kick(clamp(st.fall * 0.95, 0.6, 3)); st.lean.kick(clamp(st.fall * 0.35, 0, 1)); st.airborne = false; st.fall = 0; }
+    if (bz > 0.06) st.airborne = true;
 
-    // --- походка: стопы не скользят (смещение = пройденный путь) ---
-    let stride;
-    if (shuffle) stride = clamp(0.5 + 0.12 * speed, 0.5, 0.95);
-    else stride = clamp(0.8 + 0.32 * speed, 0.8, 2.2);
-    st.phase = (st.phase + speed / stride * dt) % 1;
-    const vdir = speed > 0.05 ? [vNet[0] / speed, vNet[1] / speed] : [0, 0];
-    const STANCE = 0.6;
-    const gait = i => {
-      const ps = (st.phase + i * 0.5) % 1;
-      let off, lift = 0, press = 0;
-      if (ps < STANCE) { const t = ps / STANCE; off = lerp(0.5, -0.5, t) * STANCE * stride; press = Math.sin(Math.PI * t); }
-      else { const t = (ps - STANCE) / (1 - STANCE); off = lerp(-0.5, 0.5, smoothstep(0, 1, t)) * STANCE * stride; lift = Math.sin(Math.PI * t) * (0.07 + 0.04 * Math.min(speed, 5)); }
-      return { off, lift, press };
-    };
-    const gR = gait(0), gL = gait(1);
-    const runBob = -0.04 * gW * Math.max(gR.press, gL.press) + (shuffle ? 0.03 * gW * Math.max(gR.lift, gL.lift) / 0.12 : 0);
-    // стопы: опорная точка стойки — пружина (шаг в стойку/выпад), поверх неё — походка.
-    // Смещение походки задаётся в метрах мира (делим на K), иначе стопа «проскальзывает».
-    const fOmega = lungeK ? 20 : 15;
-    const baseR = st.footR.step([feetR[0], feetR[1], 0], fOmega, dt);
-    const baseL = st.footL.step([feetL[0], feetL[1], 0], fOmega, dt);
-    let FR = [baseR[0] + vdir[0] * gR.off * gW / K, baseR[1] + vdir[1] * gR.off * gW / K, gR.lift * gW];
-    let FL = [baseL[0] + vdir[0] * gL.off * gW / K, baseL[1] + vdir[1] * gL.off * gW / K, gL.lift * gW];
+    // --- походка: опорная стопа стоит на месте в мире, нога переставляется шагом ---
+    const stride = shuffle ? clamp(0.5 + 0.13 * speed, 0.5, 1) : clamp(0.62 + 0.34 * speed, 0.7, 2.15);
+    const STANCE = shuffle ? 0.56 : lerp(0.62, 0.4, smoothstep(1.2, 4.2, speed));  // быстрый бег — с фазой полёта
+    const cyc = stride / Math.max(speed, 0.3), running = speed > 0.55;
+    const ph0 = st.phase; if (running) st.phase = (st.phase + dt / cyc) % 1;
+    const wv = [p.vx, p.vy], fk = lungeK ? 1 : 1 - gW, narrow = shuffle || lungeK ? 0 : 0.5 * gW;                      // на бегу стопы ближе к линии движения
+    const toW = b => [pos.x + (F0[0] * b[0] + R0[0] * b[1]) * K, pos.y + (F0[1] * b[0] + R0[1] * b[1]) * K];
+    const home = [toW([feetR[0] * fk, feetR[1] * (1 - narrow)]), toW([feetL[0] * fk, feetL[1] * (1 - narrow)])];
+    if (!st.feet || Math.hypot(st.feet[0].x - pos.x, st.feet[0].y - pos.y) > 2.2) st.feet = home.map(h => ({ x: h[0], y: h[1], z: 0, pitch: 0, step: null }));
+    const feet = st.feet, air = bz > 0.03;
+    const err = feet.map((f, i) => Math.hypot(f.x - home[i][0], f.y - home[i][1]));
+    const begin = (f, dur) => { f.step = { x: f.x, y: f.y, t: 0, dur }; };
+    feet.forEach((f, i) => {
+      const o = feet[1 - i], h = home[i];
+      if (air) {                                                                  // в воздухе ноги летят вместе с телом
+        const k = 1 - Math.exp(-dt * 22); f.x += (h[0] - f.x) * k + wv[0] * dt; f.y += (h[1] - f.y) * k + wv[1] * dt; f.z = bz * 0.8; f.pitch = lerp(f.pitch, 0.55, k); f.step = null; return;
+      }
+      if (!f.step) {
+        const a = (ph0 + i * 0.5) % 1, b = (st.phase + i * 0.5) % 1;
+        if (lungeK > 0) { if (err[i] > 0.12 && (!o.step || i === 0)) begin(f, i === 0 ? 0.13 : 0.2); }
+        else if (running) { if ((a < STANCE && b >= STANCE) || err[i] > 0.62 * K) begin(f, Math.max(0.09, (1 - Math.max(b, STANCE)) * cyc)); }
+        else if (err[i] > (rec ? 0.14 : 0.1) && !o.step && err[i] >= err[1 - i] - 0.02) begin(f, rec ? 0.15 : 0.21);
+      }
+      const q = f.step;
+      if (q) {
+        q.t += dt; const u = clamp(q.t / q.dur, 0, 1), left = Math.max(0, q.dur - q.t), lead = running && !lungeK ? STANCE * cyc * 0.5 : 0;
+        const e = u * u * (3 - 2 * u), tx = h[0] + wv[0] * (left + lead), ty = h[1] + wv[1] * (left + lead);
+        f.x = lerp(q.x, tx, e); f.y = lerp(q.y, ty, e);
+        const len = Math.hypot(tx - q.x, ty - q.y);
+        f.z = Math.sin(Math.PI * u) * clamp(0.03 + 0.09 * len, 0.03, shuffle ? 0.08 : 0.2);
+        const fw = lungeK && i === 0 ? 1 : Math.max(0, vdirOf(vNet, speed, yL)) * gW;                    // пятка захлёстывает, носок поднимается к постановке
+        f.pitch = lerp(0.25 + 0.65 * fw, -0.3 * fw, smoothstep(0.15, 0.9, u)) * (1 - smoothstep(0.97, 1, u) * (1 - fw));
+        if (u >= 1) { f.step = null; f.z = 0; }
+      } else {
+        f.z = 0;                                                                  // опора: перекат с пятки на носок
+        const behind = speed > 0.3 ? ((pos.x - f.x) * wv[0] + (pos.y - f.y) * wv[1]) / speed : 0;
+        const roll2 = smoothstep(0.08, 0.5, behind) * 0.75 * gW * Math.max(0.35, vdirOf(vNet, speed, yL));
+        f.pitch = lerp(f.pitch, lungeK && i === 1 ? 0.7 : Math.max(roll2, 0.1 * bob * (1 - gW)), 1 - Math.exp(-dt * 26));
+      }
+    });
+    let sc = 0;
     // в воздухе — «ножницы»: до удара ракеточная нога отведена назад, после — меняются местами
-    if (bz > 0.01) {
-      const a = Math.min(1, bz / 0.22);
-      let sc = 0;
-      if (rec && rec.jump) sc = smoothstep(rec.contactAt - 0.04, rec.contactAt + 0.14, rec.t);
-      const back = lerp(-0.3, 0.14, sc), fwd = lerp(0.16, -0.26, sc);
-      FR = [FR[0] + back * a, FR[1], FR[2] + bz * 0.8 + lerp(0.2, 0.06, sc) * a];
-      FL = [FL[0] + fwd * a, FL[1], FL[2] + bz * 0.8 + lerp(0.06, 0.18, sc) * a];
-    }
+    const airA = air ? Math.min(1, bz / 0.22) : 0;
+    if (rec && rec.jump) sc = smoothstep(rec.contactAt - 0.04, rec.contactAt + 0.14, rec.t);
+    const scis = [[lerp(-0.3, 0.16, sc), lerp(0.2, 0.05, sc)], [lerp(0.16, -0.26, sc), lerp(0.06, 0.2, sc)]];
+    const footW = feet.map((f, i) => [f.x + F0[0] * scis[i][0] * airA * K, f.y + F0[1] * scis[i][0] * airA * K, f.z + scis[i][1] * airA]);
+    // таз: ниже всего на середине опоры, выше — в полёте; чуть смещается над опорной ногой
+    const sup = feet.map(f => (f.step || air ? 0 : 1)), both = sup[0] + sup[1];
+    const runBob = st.bobS.step(running ? (both === 0 ? 0.025 : both === 1 ? -0.035 : -0.015) * gW : 0, 20, dt);
+    const sway = st.sway.step(both === 1 ? (sup[0] ? 0.035 : -0.035) : 0, 13, dt);
 
     // --- сборка скелета (мировые координаты) ---
     const up = [0, 0, 1];
-    const root = [pos.x + F0[0] * pv[0] * K + R0[0] * pv[1] * K, pos.y + F0[1] * pv[0] * K + R0[1] * pv[1] * K, bz];
+    const root = [pos.x + F0[0] * pv[0] * K + R0[0] * (pv[1] + sway) * K, pos.y + F0[1] * pv[0] * K + R0[1] * (pv[1] + sway) * K, bz];
     const N = (l) => [pos.x + (F0[0] * l[0] + R0[0] * l[1]) * K, pos.y + (F0[1] * l[0] + R0[1] * l[1]) * K, bz + l[2] * K];
     const yawF = a => [F0[0] * Math.cos(a) + R0[0] * Math.sin(a), F0[1] * Math.cos(a) + R0[1] * Math.sin(a), 0];
     const yawR = a => [R0[0] * Math.cos(a) - F0[0] * Math.sin(a), R0[1] * Math.cos(a) - F0[1] * Math.sin(a), 0];
     const FLo = yawF(yL), RLo = yawR(yL), FU = yawF(yU), RU = yawR(yU);
-    const hipH = (D.hipZ - cr + runBob) * K;
+    let hipH = (D.hipZ - cr + runBob) * K;
+    // нога не резиновая: если стопа далеко, таз опускается, а не стопа отрывается от места
+    const LEG = (D.thigh + D.shin) * K * 0.985;
+    feet.forEach((f, i) => { if (f.step || air) return; const s2 = i ? -1 : 1, d = Math.hypot(root[0] + RLo[0] * s2 * D.pelvisW * K - f.x, root[1] + RLo[1] * s2 * D.pelvisW * K - f.y); hipH = Math.min(hipH, Math.sqrt(Math.max(0.12, LEG * LEG - d * d)) + ankZ(f)); });
     const pelvis = V.add(root, [0, 0, hipH]);
     const hipR = V.madd(pelvis, RLo, D.pelvisW * K), hipL = V.madd(pelvis, RLo, -D.pelvisW * K);
     const spineDir = V.norm(V.add(V.add(V.scale(up, Math.cos(ln)), V.scale(FU, Math.sin(ln))), V.scale(RU, Math.sin(rl))));
@@ -504,21 +539,18 @@ export function createCharacters(ctx, project, camera) {
     if (V.len(face) < 0.2) face = V.sub(up, V.scale(rdW, V.dot(up, rdW)));
     face = V.norm(face);
     const across = V.norm(V.cross(rdW, face));
-    // ноги: стопы — от пола (FR[2] уже в метрах), а не от поднятого прыжком тела
-    const G = (l) => [pos.x + (F0[0] * l[0] + R0[0] * l[1]) * K, pos.y + (F0[1] * l[0] + R0[1] * l[1]) * K, l[2]];
-    const toes = gW < 0.5 && bz < 0.01 ? 0.012 * bob : 0; // на носках
-    const ankR = V.add(G(FR), [0, 0, D.ankle * K + toes]);
-    const ankL = V.add(G(FL), [0, 0, D.ankle * K + toes]);
+    const ankR = [footW[0][0], footW[0][1], footW[0][2] + ankZ(feet[0])], ankL = [footW[1][0], footW[1][1], footW[1][2] + ankZ(feet[1])];
     const poleKR = V.norm(V.add(FLo, V.scale(RLo, 0.25))), poleKL = V.norm(V.add(FLo, V.scale(RLo, -0.25)));
     const legR = ik2(hipR, ankR, D.thigh * K, D.shin * K, poleKR);
     const legL = ik2(hipL, ankL, D.thigh * K, D.shin * K, lungeK > 0.5 ? V.norm(V.add(V.scale(FLo, 0.3), [0, 0, -1])) : poleKL);
     // направление стоп: по ногам, носки чуть наружу; в воздухе носок тянется вниз
     const footDir = (side) => yawF(yL + side * 0.3);
     const point = bz > 0.05 ? 0.06 : 0;
+    const fp = [Math.sin(feet[0].pitch) * 0.15 * K, Math.sin(feet[1].pitch) * 0.15 * K];
     const toeR = V.madd(legR.end, footDir(1), 0.15 * K), heelR = V.madd(legR.end, footDir(1), -0.045 * K);
     const toeL = V.madd(legL.end, footDir(-1), 0.15 * K), heelL = V.madd(legL.end, footDir(-1), -0.045 * K);
-    toeR[2] = Math.max(0.02, toeR[2] - D.ankle * K * 0.8 - point); heelR[2] = Math.max(0.03, heelR[2] - D.ankle * K * 0.4);
-    toeL[2] = Math.max(0.02, toeL[2] - D.ankle * K * 0.8 - point); heelL[2] = Math.max(0.03, heelL[2] - D.ankle * K * 0.4);
+    toeR[2] = Math.max(0.02, toeR[2] - D.ankle * K * 0.8 - point - fp[0]); heelR[2] = Math.max(0.03, heelR[2] - D.ankle * K * 0.4);
+    toeL[2] = Math.max(0.02, toeL[2] - D.ankle * K * 0.8 - point - fp[1]); heelL[2] = Math.max(0.03, heelL[2] - D.ankle * K * 0.4);
 
     // --- оси головы (для причёски и лица) ---
     const Uh = headDir;
@@ -591,6 +623,7 @@ export function createCharacters(ctx, project, camera) {
     st.sk = {
       root, pelvis, hipR, hipL, midSp, neckB, shR, shL, headC, headDir, FH, FU, RU, FLo, RLo, spineDir, chestDir,
       elbowR: armR.mid, handR: armR.end, elbowL: armL.mid, handL: armL.end,
+      pitchR: feet[0].pitch, pitchL: feet[1].pitch,
       kneeR: legR.mid, ankR: legR.end, kneeL: legL.mid, ankL: legL.end, toeR, heelR, toeL, heelL,
       grip, rHead, butt, rdW, face, across, bz,
       Rh, Uh, Fh, lag, tailL, ribL, hemLag, pelLag, gaze,

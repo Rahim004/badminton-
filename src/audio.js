@@ -209,7 +209,7 @@ export function createAudio() {
       const on = (n, fn) => g.on(n, e => { debug.events[n] = (debug.events[n] || 0) + 1; try { fn(e || {}); } catch (err) { fail(err); } });
       on('hit', onHit);
       on('whiff', e => { const p = e.player; const pl = p ? placeAt(p.x, p.y, 1.2, p.team === humanTeam()) : placeAt(0, 0, 1, true); play('whiff', { gain: pl.gain, pan: pl.pan, wet: pl.wet }); });
-      on('net', e => { const pl = placeAt(e.x ?? 0, e.y ?? 0, e.z ?? 1.5); play('net', { gain: pl.gain, pan: pl.pan, wet: pl.wet }); });
+      for (const n of ['net', 'cord']) on(n, e => { const pl = placeAt(e.x ?? 0, e.y ?? 0, e.z ?? 1.5); play('net', { gain: pl.gain, pan: pl.pan, wet: pl.wet }); });
       on('land', onLand);
       on('point', onPoint);
       on('game', () => { play('roar', { delay: 0.2 }); });

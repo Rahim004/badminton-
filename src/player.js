@@ -19,7 +19,7 @@
  *   maxSpeed(p) -> number
  *   placePlayer(p, x, y)
  */
-import { PLAYER, TIMING, COURT, CHARACTERS } from './config.js';
+import { PLAYER, TIMING, COURT, CHARACTERS, PHYSICS } from './config.js';
 import { predictTrajectory } from './physics.js';
 
 /**
@@ -34,7 +34,7 @@ export function createPlayer(o) {
     stats: { ...ch.stats },
     controller: o.controller || 'ai',
     side: -1,
-    x: 0, y: 0, vx: 0, vy: 0, z: 0,
+    x: 0, y: 0, vx: 0, vy: 0, z: 0, vz: 0,
     facing: 1,                 // знак x направления «к сетке»
     input: { mx: 0, my: 0 },
     speedMul: 1,               // множитель скорости (сложность ИИ)
@@ -51,7 +51,7 @@ export function createPlayer(o) {
 }
 
 export function placePlayer(p, x, y) {
-  p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.z = 0;
+  p.x = x; p.y = y; p.vx = 0; p.vy = 0; p.z = 0; p.vz = 0;
 }
 
 export function maxSpeed(p) {
@@ -170,6 +170,13 @@ export function requestSwing(p, shuttle, type, aimY, opts = {}) {
   return { ok: true, delay: c.t, quality, timing };
 }
 
+/** Время подъёма на высоту прыжка: h = g·t²/2. */
+const JUMP_T = Math.sqrt(2 * PLAYER.JUMP_H / PHYSICS.GRAVITY);
+function fall(p, dt) {
+  p.vz -= PHYSICS.GRAVITY * dt; p.z += p.vz * dt;
+  if (p.z <= 0) { p.z = 0; p.vz = 0; }
+}
+
 /**
  * Шаг игрока. Возвращает 'contact', когда наступил момент удара
  * (game.js должен выполнить удар и затем вызвать finishSwing).
@@ -192,6 +199,7 @@ export function updatePlayer(p, dt, ctx) {
     let a = (braking ? PLAYER.DECEL : PLAYER.ACCEL) * dt;
     // Человек отпустил джойстик — останавливаемся чётче, без «скольжения по льду».
     if ((p.controller === 'human' || p.controller === 'remote') && m < 0.05) a *= 1.35;
+    if (p.z > 0.03) a *= PLAYER.AIR_CONTROL;
     const k = Math.min(1, a / dv);
     p.vx += dvx * k; p.vy += dvy * k;
   }
@@ -214,15 +222,12 @@ export function updatePlayer(p, dt, ctx) {
     const w = p.swing;
     w.t += dt;
     if (w.jump) {
-      // Взлёт от пола к контакту (не телепорт на высоту при коротком замахе), затем падение.
+      // Взлёт от пола к контакту: в верхней точке — удар. Дальше падение общее, по g (ниже).
       if (w.t < w.contactAt) {
-        const up = Math.min(w.contactAt, 0.28);
+        const up = Math.min(w.contactAt, JUMP_T);
         const k = Math.max(0, 1 - (w.contactAt - w.t) / up);
-        p.z = 0.45 * (1 - (1 - k) * (1 - k));
-      } else {
-        const u = (w.t - w.contactAt) / 0.28;
-        p.z = Math.max(0, 0.45 * (1 - u * u));
-      }
+        p.z = PLAYER.JUMP_H * (1 - (1 - k) * (1 - k)); p.vz = 0;
+      } else fall(p, dt);
     }
     if (!w.done && w.t >= w.contactAt - 1e-9) {
       w.done = true;
@@ -235,7 +240,7 @@ export function updatePlayer(p, dt, ctx) {
       p.actionTimer = TIMING.SWING_RECOVER * (w.lunge ? 1.4 : 1);
     }
   } else {
-    if (p.z > 0) p.z = Math.max(0, p.z - dt * 2.5);
+    if (p.z > 0) fall(p, dt);
     if (p.actionTimer > 0) {
       p.actionTimer -= dt;
       if (p.actionTimer <= 0) p.action = 'idle';
@@ -250,6 +255,5 @@ export function updatePlayer(p, dt, ctx) {
 export function cancelSwing(p) {
   p.swing = null;
   p.action = 'idle';
-  p.actionTimer = 0;
-  p.z = 0;
+  p.actionTimer = 0;        // если игрок в воздухе — приземлится сам
 }

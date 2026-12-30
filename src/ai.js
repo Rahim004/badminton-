@@ -116,7 +116,7 @@ export function interceptPlan(p, traj, reactionLeft, game) {
     if (s.z < 0.18 || s.z > PLAYER.REACH_HIGH + PLAYER.JUMP_REACH * 0.8) continue;
     const reach = (s.z > 2.2 ? 0.8 : 1) * PLAYER.REACH * 0.55;
     const d = Math.max(0, Math.hypot(s.x - p.x, s.y - p.y) - reach);
-    const need = reactionLeft + (d > 0.05 ? 0.12 + d / (vmax * 0.92) : 0) + TIMING.WINDUP * 0.5;
+    const need = reactionLeft + (d > 0.05 ? 0.02 + vmax / (2 * PLAYER.ACCEL) + d / (vmax * 0.92) : 0) + TIMING.WINDUP * 0.5;
     const slack = s.t - need;
     if (slack > maxSlack) maxSlack = slack;
     if (slack < 0) {

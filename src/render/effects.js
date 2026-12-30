@@ -113,7 +113,7 @@ export function createEffects() {
       const q = P(e.player.x, e.player.y, 1.8);
       callout('Мимо!', q.x, q.y - 20, { color: '#b9c6ff', size: 0.6, plain: true });
     });
-    game.on('net', e => {
+    for (const n of ['net', 'cord']) game.on(n, e => {
       FX.netHit = { y: e.y, z: e.z, t: 0, amp: 1 };
       feathers(e.x, e.y, e.z, 1);
     });

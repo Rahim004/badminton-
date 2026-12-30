@@ -79,7 +79,7 @@ export async function createRender3D(R, chars) {
 
   // ---- камера
   const cam = new T.PerspectiveCamera(), mir = new T.PerspectiveCamera(); cam.matrixAutoUpdate = mir.matrixAutoUpdate = false;
-  const mat = new T.Matrix4(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), E = new T.Vector3(), UPV = new T.Vector3(0, 1, 0);
+  const mat = new T.Matrix4(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), E = new T.Vector3(), UPV = new T.Vector3(0, 1, 0), spinQ = new T.Quaternion();
   const g3 = (a, o) => o.set(a[0], a[2], -a[1]);
   function place(c, flip) {
     const C = R.camera, V = R.view, w = R.w, h = R.h, fk = C.F * V.k, s = flip ? -1 : 1;
@@ -130,7 +130,7 @@ export async function createRender3D(R, chars) {
       for (const p of game.players) { const h = live.get(p), st = chars._state(p); if (!h || !st || !st.sk) continue; h.tint(p.color, p.accent || '#333333'); h.pose(st.sk); if (h.head) { h.head.face(st.mood, st.blink > 0.4); h.head.lag(st.sk.lag); } }
       wobble(R.fx);
       shuttle.position.set(sh.x, sh.z, -sh.y);
-      const sp = Math.hypot(sh.vx || 0, sh.vy || 0, sh.vz || 0); if (sh.state === 'flight' && sp > 0.5) { Z.set(sh.vx, sh.vz, -sh.vy).normalize(); shuttle.quaternion.setFromUnitVectors(UPV, Z); } else if (sh.state !== 'flight') shuttle.quaternion.setFromUnitVectors(UPV, Z.set(0.3, -1, 0).normalize());
+      shuttle.quaternion.setFromUnitVectors(UPV, g3(sh.dir, Z)).multiply(spinQ.setFromAxisAngle(UPV, sh.spin));
       const led = A.led, ev = led.mode === 'event', teams = [0, 1].map(t => game.players.filter(p => p.team === t));
       const hum = game.human ? game.human.team : 0, ord = [hum, 1 - hum];
       arena.update(dt, {

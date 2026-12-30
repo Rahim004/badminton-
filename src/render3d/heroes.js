@@ -216,7 +216,7 @@ export function createHeroes(T, base, anime) {
       for (const S of ['Left', 'Right']) {
         const R = S === 'Right', an = v(R ? k.ankR : k.ankL), toe = v(R ? k.toeR : k.toeL), heel = v(R ? k.heelR : k.heelL); an.y += (ankleH - D.ankle) * SCALE;
         limb(S, 'UpperLeg', 'LowerLeg', 'Foot', an, v(R ? k.kneeR : k.kneeL), L.th, L.sh, fL);
-        const fd = toe.clone().sub(heel); fd.y = k.bz > 0.05 ? fd.y : fd.y * 0.35 + (R ? k.ankR : k.ankL)[2] * -0.25 + D.ankle * SCALE * 0.25; aim(S + 'Foot', fd, UP);
+        const fd = toe.clone().sub(heel), pt = R ? k.pitchR : k.pitchL; fd.y = 0; fd.normalize().multiplyScalar(Math.cos(pt)); fd.y = -Math.sin(pt); aim(S + 'Foot', fd, UP);
       }
       model.updateMatrixWorld(true);
       // ракетка — в кулаке, но смотрит туда же, куда игровая

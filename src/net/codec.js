@@ -18,7 +18,7 @@
  *   { t:'i', q, mid, ea, s:[[тик, mx, my, sm]…], sh:[[seq, тик, тип, aim|null, retype]…] }
  *   mx,my,sm ×100 (целые); тик = время симуляции / DT (сетка хоста).
  */
-export const PROTO = 1;
+export const PROTO = 2;
 
 export const PHASES = ['idle', 'serve', 'rally', 'point', 'gameBreak', 'over'];
 export const ACTIONS = ['idle', 'run', 'swing', 'recover', 'whiff', 'serve'];

@@ -29,6 +29,7 @@ import { predictLanding } from './physics.js';
 import { createCharacters } from './render/character.js';
 import { createArena, FONT_DISPLAY } from './render/arena.js';
 import { createEffects } from './render/effects.js';
+import { createShuttleView } from './render/shuttleView.js';
 import { drawControlsOverlay } from './controlsOverlay.js';
 
 const C = {
@@ -59,6 +60,7 @@ export function createRenderer(canvas) {
   };
   const arena = createArena();
   const fx = createEffects();
+  const shView = createShuttleView();
   R.arena = arena; R.fx = fx;
 
   function setupCamera(humanSide) {
@@ -336,10 +338,7 @@ export function createRenderer(canvas) {
   function drawShuttle(sh) {
     if (sh.state === 'held' && R.game && R.game.phase !== 'serve') return;
     const sp = Math.hypot(sh.vx, sh.vy, sh.vz);
-    // Направление «головкой вперёд»: по скорости; на земле — лежит.
-    let dx = 1, dy = 0, dz = 0;
-    if (sp > 0.3) { dx = sh.vx / sp; dy = sh.vy / sp; dz = sh.vz / sp; }
-    else if (sh.state === 'held') { dx = 0; dy = 0; dz = -1; }
+    const [dx, dy, dz] = sh.dir;
     const L = 0.12; // визуально крупнее настоящего (7 см), чтобы было видно на телефоне
     const head = project(sh.x, sh.y, Math.max(0.02, sh.z));
     const tail = project(sh.x - dx * L, sh.y - dy * L, Math.max(0.02, sh.z - dz * L));
@@ -541,8 +540,9 @@ export function createRenderer(canvas) {
     }
     const shv = shTau ? { ...sh, x: sh.x + sh.vx * shTau, y: sh.y + sh.vy * shTau, z: Math.max(0.02, sh.z + sh.vz * shTau) } : sh;
     fx.pushTrail(shv);
+    const shd = shView.step(sh, shv, animDt);   // то же, но с переворотом после удара и отскоком от пола
     // Тень волана.
-    if (sh.state !== 'held' || game.phase === 'serve') onFloor(() => shadowAt(shv.x, shv.y, 0.05 + Math.min(0.08, shv.z * 0.01), clamp(0.45 - shv.z * 0.04, 0.12, 0.45)));
+    if (sh.state !== 'held' || game.phase === 'serve') onFloor(() => shadowAt(shd.x, shd.y, 0.05 + Math.min(0.08, shd.z * 0.01), clamp(0.45 - shd.z * 0.04, 0.12, 0.45)));
 
     // Сортировка объектов по глубине (дальние — первыми).
     const items = [];
@@ -550,12 +550,12 @@ export function createRenderer(canvas) {
       chars.prepare(p, game, { x: p.x + p.vx * tauV, y: p.y + p.vy * tauV }, animDt);
       if (!R.use3d) items.push({ d: chars.depth(p), draw: () => chars.draw(p) });
     }
-    if (R.use3d) R.r3d.render(game, shv, dt);
+    if (R.use3d) R.r3d.render(game, shd, dt);
     else {
     items.push({ d: project(0, 0, 0.8).d + (R.camera.orientation === 'portrait' ? 0 : 50), draw: drawNet, net: true });
     for (const it of arena.courtItems(ctx, project, game)) items.push(it);
     }
-    items.push({ d: project(shv.x, shv.y, shv.z).d - 0.05, draw: () => { fx.drawTrail(ctx, project, shv); if (!R.use3d) drawShuttle(shv); } });
+    items.push({ d: project(shv.x, shv.y, shv.z).d - 0.05, draw: () => { fx.drawTrail(ctx, project, shv); if (!R.use3d) drawShuttle(shd); } });
     items.sort((a, b) => b.d - a.d);
     for (const it of items) it.draw();
 

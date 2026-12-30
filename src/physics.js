@@ -9,7 +9,7 @@
  *
  * Публичный API (не менять сигнатуры):
  *   createShuttle() -> Shuttle
- *   stepShuttle(sh, dt) -> null | 'net' | 'land'
+ *   stepShuttle(sh, dt) -> null | 'net' | 'cord' | 'land'
  *   predictLanding(state, maxT?) -> { x, y, t, netHit, crossT, crossZ }
  *   predictTrajectory(state, maxT?, stride?) -> Array<{t,x,y,z,vx,vy,vz}>
  *   integrateStep(s, dt)   — «голый» шаг без сетки/пола (для солвера ударов)
@@ -47,6 +47,7 @@ export function integrateStep(s, dt, drag = PHYSICS.DRAG) {
 /**
  * Шаг симуляции с сеткой и полом. Возвращает событие:
  *  'net'  — волан врезался в сетку (дальше падает на сторону удара);
+ *  'cord' — задел трос и перевалился на другую сторону (розыгрыш продолжается);
  *  'land' — коснулся пола (s.state = 'ground').
  */
 export function stepShuttle(s, dt) {
@@ -61,6 +62,11 @@ export function stepShuttle(s, dt) {
     const yc = s.y; // y меняется мало за шаг
     if (zc < COURT.NET_HEIGHT && zc > 0 && Math.abs(yc) <= COURT.NET_POST_Y + 0.05) {
       const side = Math.sign(px);
+      if (zc > COURT.NET_HEIGHT - PHYSICS.CORD_BAND) {
+        s.x = -side * PHYSICS.NET_THICKNESS; s.z = COURT.NET_HEIGHT + 0.02;
+        s.vx *= 0.22; s.vy *= 0.5; s.vz = Math.max(0, s.vz * 0.2) + 0.5;
+        return 'cord';
+      }
       s.x = side * PHYSICS.NET_THICKNESS;
       s.z = zc;
       s.vx = -s.vx * PHYSICS.NET_DAMP;

@@ -13,6 +13,7 @@
  *   'hit'        {player, type, quality, timing, speed, jump, lunge, target}
  *   'whiff'      {player}
  *   'net'        {x, y, z}              — волан ударился в сетку
+ *   'cord'       {x, y, z}              — волан задел трос и перевалился, игра идёт
  *   'land'       {x, y, in}
  *   'point'      {winner, reason, score, games, result}
  *   'game'       {winner, games, gameScores}
@@ -561,7 +562,7 @@ function step(game, dt) {
     if (ev === 'contact') doHit(game, p);
   }
   const ev = stepShuttle(sh, dt);
-  if (ev === 'net') game.emit('net', { x: sh.x, y: sh.y, z: sh.z });
+  if (ev === 'net' || ev === 'cord') game.emit(ev, { x: sh.x, y: sh.y, z: sh.z });
   if (sh.state === 'ground') endRally(game, { x: sh.x, y: sh.y });
 }
 

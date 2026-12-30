@@ -60,6 +60,7 @@ export function drawControlsOverlay(ctx, input, view) {
   if (humanPlays) drawTimingRing(ctx, game, view);
   drawJoystick(ctx, input, view, humanPlays);
   if (humanPlays && input.buttonsVisible && input.buttonsVisible()) drawButtons(ctx, input, game);
+  if (humanPlays && st.special && (st.touchSeen || isCoarse())) drawSpecialButton(ctx, input.layout.special);
   drawGestures(ctx, st);
   if (humanPlays && !st.touchSeen && !isCoarse()) drawLegend(ctx, view, game);
   ctx.restore();
@@ -206,6 +207,19 @@ function drawButtons(ctx, input, game) {
   }
 }
 
+/** Золотая кнопка коронного удара. */
+function drawSpecialButton(ctx, b) {
+  const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 160);
+  ctx.fillStyle = 'rgba(255,190,30,0.88)';
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = `rgba(${ACCENT},${0.35 + 0.5 * pulse})`; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 4 + pulse * 4, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#221800'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let fs = 13; const text = tl(b.label);
+  do ctx.font = `800 ${fs}px ${FONT}`; while (ctx.measureText(text).width > b.r * 1.8 && --fs > 7);
+  ctx.fillText(text, b.x, b.y);
+}
+
 function isLatestPressed(pressed, id) {
   let best = null, bt = -1;
   for (const k in pressed) if (pressed[k].t > bt) { bt = pressed[k].t; best = k; }
@@ -297,22 +311,24 @@ const LEGEND = [
   ['J / Z', 'клир'],
   ['K / X', 'смэш/дроп'],
   ['L / C', 'сетка'],
+  ['E / V', 'коронный'],
   ['Esc', 'пауза'],
 ];
 function drawLegend(ctx, view, game) {
   const quiet = game.phase === 'rally';
   const fs = 11, lh = 16, pad = 9;
   ctx.font = `600 ${fs}px ${FONT}`;
+  const rows = game.specials ? LEGEND : LEGEND.filter(r => r[1] !== 'коронный');
   let kw = 0, vw = 0;
-  for (const [k, v] of LEGEND) { kw = Math.max(kw, ctx.measureText(tl(k)).width); vw = Math.max(vw, ctx.measureText(tl(v)).width); }
-  const w = pad * 2 + kw + 10 + vw, h = pad * 2 + LEGEND.length * lh - 4;
+  for (const [k, v] of rows) { kw = Math.max(kw, ctx.measureText(tl(k)).width); vw = Math.max(vw, ctx.measureText(tl(v)).width); }
+  const w = pad * 2 + kw + 10 + vw, h = pad * 2 + rows.length * lh - 4;
   const x = 12, y = view.h - h - 12;
   ctx.globalAlpha = quiet ? 0.45 : 0.9;
   ctx.fillStyle = 'rgba(8,14,26,0.62)';
   roundRect(ctx, x, y, w, h, 10); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.1)'; ctx.lineWidth = 1; ctx.stroke();
   ctx.textBaseline = 'middle';
-  LEGEND.forEach(([k, v], i) => {
+  rows.forEach(([k, v], i) => {
     const yy = y + pad + i * lh + 5;
     ctx.textAlign = 'right'; ctx.fillStyle = `rgba(${ACCENT},0.95)`;
     ctx.fillText(tl(k), x + pad + kw, yy);

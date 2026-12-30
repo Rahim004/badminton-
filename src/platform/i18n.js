@@ -18,6 +18,35 @@ export function setLang(l) {
 }
 
 const D = {
+  // ---- кубок, тренировка, коронные удары
+  'Кубок': 'Cup', 'Кубок Волана': 'Volan Cup', 'Тренировка': 'Training', 'удары за 2 минуты': 'all shots in 2 minutes', 'Закрыто': 'Locked', 'К турниру': 'To the cup', 'Кубок ваш!': 'The cup is yours!', 'Открыта форма «Чемпион» — ищите в профиле': 'Champion kit unlocked: see your profile',
+  'Кубок ваш! Соберите все звёзды — или защитите титул.': 'The cup is yours! Collect every star, or defend the title.',
+  'Пять соперников, каждый со своим характером и коронным ударом. Победа открывает следующего.': 'Five rivals, each with their own style and signature shot. Win to unlock the next one.',
+  'План? Какой план? Просто бей!': 'A plan? What plan? Just hit it!',
+  'Я подожду. Ты ошибёшься первым.': 'I can wait. You will slip first.',
+  'Сетка — моя. Даже не подходи.': 'The net is mine. Stay away.',
+  'Смотри на ракетку. Нет, на другую.': 'Watch the racket. No, the other one.',
+  'Держи ракетку крепче, сейчас будет громко.': 'Hold on to your racket, this will be loud.',
+  'У меня нет слабых мест. Проверим твои.': 'I have no weak spots. Let us test yours.',
+  'Тренировка пройдена. Пора на кубок!': 'Training complete. Time for the cup!',
+  'Чемпион': 'Champion', 'коронный': 'signature', 'Коронный': 'Signature', ' км/ч': ' km/h',
+  'Коронный удар заряжен: E': 'Signature shot ready: E', 'Коронный удар заряжен: золотая кнопка': 'Signature shot ready: gold button',
+  'Подача': 'Serve', 'Розыгрыш': 'Rally', 'Тайминг': 'Timing', 'Атака': 'Attack', 'Коронный удар': 'Signature shot',
+  'Нажмите пробел — короткая подача, J — длинная.': 'Press Space for a short serve, J for a long one.',
+  'Нажмите «Удар» — короткая подача, «Клир» — длинная.': 'Tap Hit for a short serve, Clear for a long one.',
+  'Тап справа — короткая подача, свайп вверх — длинная.': 'Tap on the right for a short serve, swipe up for a long one.',
+  'Бегите к кружку на полу (WASD) и бейте пробелом.': 'Run to the circle on the floor (WASD) and hit with Space.',
+  'Бегите джойстиком к кружку на полу и жмите «Удар».': 'Steer to the circle on the floor and tap Hit.',
+  'Бегите джойстиком к кружку на полу и бейте тапом.': 'Steer to the circle on the floor and tap to hit.',
+  'Бейте в миг, когда внешнее кольцо сойдётся с внутренним.': 'Hit the moment the outer ring meets the inner one.',
+  'J отправляет волан высоко к задней линии — успеете вернуться в центр.': 'J sends the shuttle high to the back line, giving you time to recover.',
+  '«Клир» отправляет волан высоко к задней линии.': 'Clear sends the shuttle high to the back line.',
+  'Длинный свайп вверх отправляет волан к задней линии.': 'A long swipe up sends the shuttle to the back line.',
+  'K: по высокому волану — смэш, по низкому — укороченный.': 'K: smash a high shuttle, drop a low one.',
+  '«Смэш/Дроп»: по высокому волану — смэш, по низкому — укороченный.': 'Smash/Drop: smash a high shuttle, drop a low one.',
+  'Свайп вниз: по высокому волану — смэш, по низкому — укороченный.': 'Swipe down: smash a high shuttle, drop a low one.',
+  'Шкала полна! E — коронный удар вашего героя.': 'The bar is full! Press E for your signature shot.',
+  'Шкала полна! Жмите золотую кнопку «Коронный».': 'The bar is full! Tap the gold Signature button.',
   // ---- меню
   'Волан': 'Volan',
   'Волан — бадминтон': 'Volan — badminton',
@@ -51,14 +80,14 @@ const D = {
   '1 гейм до 21': '1 game to 21', '1 гейм до 11': '1 game to 11', '3 гейма до 21': '3 games to 21',
   'до 21': 'to 21', 'до 11': 'to 11',
   // ---- настройки
-  'Звук': 'Sound', 'Вкл': 'On', 'Выкл': 'Off', 'Громкость': 'Volume', 'Эффекты': 'Effects', 'Все': 'All', 'Меньше': 'Fewer',
+  'Графика': 'Graphics', '3D-аниме': '3D anime', 'Звук': 'Sound', 'Вкл': 'On', 'Выкл': 'Off', 'Громкость': 'Volume', 'Эффекты': 'Effects', 'Все': 'All', 'Меньше': 'Fewer',
   'Управление': 'Controls', 'Удары': 'Shots', 'Кнопки': 'Buttons', 'Свайпы': 'Swipes', 'Автобег': 'Auto-run',
   'Лёгкий': 'Light', 'Сильный': 'Strong', 'Левша': 'Left-handed', 'Нет': 'No', 'Да': 'Yes', 'Вибрация': 'Vibration',
   'Сейчас авто: на «Новичке» сильный, иначе лёгкий': 'Auto for now: strong on Beginner, light otherwise',
   'Слева — джойстик, справа — кнопки «Удар», «Клир», «Смэш/Дроп», «Сетка». Свайпы включаются в разделе «Управление».':
     'Joystick on the left, shot buttons on the right: Hit, Clear, Smash/Drop, Net. Swipes can be enabled in “Controls”.',
-  'WASD или стрелки — бег, пробел — удар, J — клир, K — смэш или дроп, L — сетка, Esc — пауза.':
-    'WASD or arrows — move, Space — hit, J — clear, K — smash or drop, L — net, Esc — pause.',
+  'WASD или стрелки — бег, пробел — удар, J — клир, K — смэш или дроп, L — сетка, E — коронный удар, Esc — пауза.':
+    'WASD or arrows — move, Space — hit, J — clear, K — smash or drop, L — net, E — signature shot, Esc — pause.',
   'Язык / Language': 'Language / Язык',
   // ---- пауза и итоги
   'Пауза': 'Paused', 'Продолжить': 'Resume', 'Заново': 'Restart', 'В меню': 'To menu',
@@ -186,6 +215,10 @@ const RULES = [
   [/^код ([A-Z0-9]+)$/, (m) => `code ${m[1]}`],
   [/^Код друга ([A-Z0-9]+)$/, (m) => `Friend code ${m[1]}`],
   [/^Код комнаты (.+)$/, (m) => `Room code ${m[1]}`],
+  [/^до (\d+)$/, (m) => `to ${m[1]}`],
+  [/^Этап (\d) из (\d)$/, (m) => `Stage ${m[1]} of ${m[2]}`], [/^(\d+) из (\d+) ★$/, (m) => `${m[1]} of ${m[2]} ★`],
+  [/^Звёзды: (\d) из 3$/, (m) => `Stars: ${m[1]} of 3`],
+  [/^Звёзды: победа, соперник набрал не больше половины очков, (\d+) идеальных ударов\.$/, (m) => `Stars: win, hold the opponent to half the points, land ${m[1]} perfect hits.`],
   [/^Коронный удар: (.+)$/, (m) => `Signature shot: ${tr(m[1])}`],
   [/^Профиль создан\. Ваш код друга — (\S+)$/, (m) => `Profile created. Your friend code is ${m[1]}`],
   [/^Код (\S+) добавлен в друзья$/, (m) => `Code ${m[1]} added to friends`],

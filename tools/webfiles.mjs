@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const TOP = ['index.html', 'styles.css', 'manifest.webmanifest'];
-const DIRS = { src: /\.js$/, fonts: /\.woff2$/, vendor: /\.js$/, icons: /\.png$/ };
+const DIRS = { src: /\.js$/, assets: /\.(glb|webp|txt)$/, fonts: /\.woff2$/, vendor: /\.js$/, icons: /\.png$/ };
 
 function walk(dir, re, out) {
   for (const n of readdirSync(dir).sort()) {

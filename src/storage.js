@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sound: true,
   volume: 0.8,
   reducedMotion: prefersReducedMotion(),
+  graphics: '3d',        // '3d' — реалистичная, 'toon' — 3D-аниме, 'anime' — рисованная
   // последние выборы в меню «Играть с ИИ»
   mode: 'singles',
   difficulty: 'amateur',
@@ -74,6 +75,7 @@ export function loadSettings() {
   out.volume = Math.max(0, Math.min(1, Number.isFinite(+out.volume) ? +out.volume : DEFAULT_SETTINGS.volume));
   out.sound = out.sound !== false;
   out.reducedMotion = !!out.reducedMotion;
+  if (!['3d', 'toon', 'anime'].includes(out.graphics)) out.graphics = '3d';
   return out;
 }
 

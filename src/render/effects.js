@@ -83,8 +83,9 @@ export function createEffects() {
         impact(sh.x, sh.y, sh.z, strong ? 1 : 0.65, FX.trailColor);
         feathers(sh.x, sh.y, sh.z, strong ? 4 : 2);
         const hp = P(e.player.x, e.player.y, 2.9);
-        if (human) callout('СМЭШ!', hp.x, hp.y, { color: '#ff5a3c', size: 1.25, burst: true, rot: -0.12 });
-        else callout('БАХ!', hp.x, hp.y, { color: '#ffd23f', size: 1.1, burst: true, rot: 0.1 });
+        const sub = Math.round(e.speed * 3.6) + tl(' км/ч');
+        if (human) callout('СМЭШ!', hp.x, hp.y, { color: '#ff5a3c', size: 1.25, burst: true, rot: -0.12, sub });
+        else callout('БАХ!', hp.x, hp.y, { color: '#ffd23f', size: 1.1, burst: true, rot: 0.1, sub });
         if (R.arena) R.arena.cheer(0.55, { text: strong ? 'СМЭШ!' : null, color: '#ff5a3c', life: 1.6 });
       } else if (perfect && human) {
         callout('Идеально!', p.x, p.y, { color: '#7cf29c', size: 0.8, rot: -0.06, stars: true });
@@ -97,6 +98,15 @@ export function createEffects() {
       }
       if (e.lunge) dust(e.player.x, e.player.y, 0.8, 7);
       if (e.jump) sweat(e.player.x, e.player.y, 2.0 + (e.player.z || 0), 5);
+    });
+    game.on('special', ({ player: p }) => {
+      const sh = game.shuttle, q = P(sh.x, sh.y, sh.z);
+      FX.trailColor = '#ffd23f';
+      impact(sh.x, sh.y, sh.z, 1, '#ffd23f');
+      sparks(q.x, q.y, 26, '#ffd23f', 300);
+      feathers(sh.x, sh.y, sh.z, 4);
+      dust(p.x, p.y, 1.2, 10);
+      if (R.arena) R.arena.cheer(0.9, { jump: 1.2, team: p.team, color: '#ffd23f', life: 1.8 });
     });
     game.on('whiff', e => {
       if (e.player.controller !== 'human' || game.aiControlsHuman) return;
@@ -233,7 +243,7 @@ export function createEffects() {
       if (!hits(up)) { cy = up; break; }
       if (!hits(dn)) { cy = dn; break; }
     }
-    FX.callouts.push({ text, x: cx, y: cy, bw, bh, t: 0, life: o.life || (o.plain ? 0.8 : 1.0), color: o.color || '#fff', size: o.size || 1, rot: o.rot || 0, burst: !!o.burst, plain: !!o.plain, stamp: !!o.stamp, stars: !!o.stars, center: !!o.center });
+    FX.callouts.push({ text, x: cx, y: cy, bw, bh, t: 0, life: o.life || (o.plain ? 0.8 : 1.0), color: o.color || '#fff', size: o.size || 1, rot: o.rot || 0, burst: !!o.burst, plain: !!o.plain, stamp: !!o.stamp, stars: !!o.stars, center: !!o.center, sub: o.sub || null });
     if (FX.callouts.length > 3) FX.callouts.shift();
   }
   function banner(text, sub, color, life, big) {
@@ -576,6 +586,11 @@ export function createEffects() {
       ctx.lineWidth = size * 0.22; ctx.strokeStyle = INK; ctx.strokeText(c.text, 0, 0);
       ctx.fillStyle = c.color; ctx.fillText(c.text, 0, 0);
     } else drawStyledText(ctx, c.text, size, c.color);
+    if (c.sub) {
+      ctx.font = `800 ${Math.round(size * 0.55)}px ${FONT_DISPLAY}`;
+      ctx.lineWidth = size * 0.16; ctx.strokeStyle = INK; ctx.strokeText(c.sub, 0, size * 0.95);
+      ctx.fillStyle = '#ffffff'; ctx.fillText(c.sub, 0, size * 0.95);
+    }
     ctx.restore();
   }
   function star(ctx, x, y, r) {

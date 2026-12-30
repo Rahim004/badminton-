@@ -133,6 +133,35 @@ export const CHARACTERS = {
 };
 export const CHARACTER_ORDER = ['timur', 'kai', 'mira', 'leo', 'aya', 'niko'];
 
+/**
+ * Коронные удары (только матчи с ИИ; в онлайне выключены — сетевой протокол о них не знает).
+ *  type — базовый удар; depth — глубина цели, м; apex/netClear/boost — см. planShot;
+ *  delay — на сколько позже реагирует соперник, с; reach — добавка к досягаемости, м;
+ *  fool — соперник-ИИ всегда шагает не туда.
+ */
+export const SPECIALS = {
+  timur: { type: 'clear', depth: 6.3, apex: 3.8, delay: 0.62 },
+  kai:   { type: 'net',   depth: 0.6, netClear: 0.05, delay: 0.24 },
+  mira:  { type: 'smash', boost: 1.3, delay: 0.12 },
+  leo:   { type: 'lift',  depth: 6.3, apex: 4.2, delay: 0.62, reach: 0.6 },
+  aya:   { type: 'drop',  depth: 1.9, netClear: 0.2, delay: 0.26 },
+  niko:  { type: 'drive', depth: 5.2, boost: 1.3, delay: 0.24 },
+};
+/** Энергия коронного удара (0..1): прибавки за удар и за проигранное очко. */
+export const ENERGY = { HIT: 0.05, PERFECT: 0.17, POINT_LOST: 0.1, AI_MUL: 0.6 };
+/** Как часто ИИ пускает в ход готовый коронный удар. */
+export const SPECIAL_USE = { novice: 0.2, amateur: 0.4, pro: 0.6, legend: 0.8 };
+
+/** Характер ИИ по стилю героя: множители к строке DIFFICULTY. */
+export const STYLE_MODS = {
+  net:      { dropRate: 1.4, smashRate: 0.8 },
+  attack:   { smashRate: 1.35, dropRate: 0.7 },
+  defense:  { smashRate: 0.8, blunder: 0.6 },
+  trick:    { dropRate: 1.5, smashRate: 0.8 },
+  allround: {},
+  wild:     { smashRate: 1.25, blunder: 1.35, aimError: 1.2, wrongFoot: 0.8 },
+};
+
 /** Форматы матча. */
 export const MATCH_FORMATS = {
   quick:  { games: 1, points: 21, cap: 30, label: '1 гейм до 21' },

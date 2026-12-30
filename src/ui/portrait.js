@@ -3,12 +3,16 @@
  * (render/character.js → drawBust) на отдельном canvas, превращённый в <img> и закэшированный.
  * Если отрисовка не удалась (нет canvas, ошибка модуля) — запасной SVG-портрет.
  *
+ * В 3D-графике — готовый рендер героя (assets/3d/<id>_face.webp, в 3D-аниме — _toon и _toon_shout: слева герой, справа только
+ * форма с прозрачностью), форма перекрашивается в цвет игрока.
+ *
  *   portrait(heroId, {size=96, mood='calm', color, accent, flip}) -> HTMLImageElement
  *       (класс .portrait; картинка подменяется, когда загрузится шрифт номера)
  *   portraitSVG(hero, {bg}) -> string        — запасной вариант
  */
 import { createCharacters } from '../render/character.js';
 import { heroById } from './heroes.js';
+import { loadSettings } from '../storage.js';
 
 const cache = new Map();
 let chars = null, canvas = null, ctx = null;
@@ -33,6 +37,23 @@ function draw(heroId, size, mood, color, accent, flip) {
   return canvas.toDataURL('image/png');
 }
 
+const faces = new Map();
+function face(file) {
+  if (!faces.has(file)) faces.set(file, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = new URL(`../../assets/3d/${file}.webp`, import.meta.url).href; }));
+  return faces.get(file);
+}
+function draw3d(src, size, color, flip) {
+  const px = Math.min(256, Math.round(size * Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1)))), S = src.height;
+  const mk = () => { const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; return [c, g]; };
+  const [kit, k] = mk(), [out, o] = mk();
+  k.drawImage(src, S, 0, S, S, 0, 0, px, px);
+  k.globalCompositeOperation = 'multiply'; k.fillStyle = color; k.fillRect(0, 0, px, px);
+  k.globalCompositeOperation = 'destination-in'; k.drawImage(src, S, 0, S, S, 0, 0, px, px);
+  if (flip) { o.translate(px, 0); o.scale(-1, 1); }
+  o.drawImage(src, 0, 0, S, S, 0, 0, px, px); o.drawImage(kit, 0, 0);
+  return out.toDataURL('image/png');
+}
+
 export function portrait(heroId, o = {}) {
   const hero = heroById(heroId);
   const size = o.size || 96, mood = o.mood || 'calm';
@@ -52,8 +73,12 @@ export function portrait(heroId, o = {}) {
     }
     img.src = url;
   };
-  fill();
-  if (!fontsReady) fontWait.then(fill);
+  const anime = () => { fill(); if (!fontsReady) fontWait.then(fill); };
+  const style = loadSettings().graphics;
+  if (style === 'anime') { anime(); return img; }
+  const file = hero.id + (style !== 'toon' ? '_face' : mood === 'shout' ? '_toon_shout' : '_toon'), k3 = file + '|' + key;
+  if (cache.has(k3)) img.src = cache.get(k3);
+  else face(file).then(f => { cache.set(k3, draw3d(f, size, color, !!o.flip)); img.src = cache.get(k3); }).catch(anime);
   return img;
 }
 

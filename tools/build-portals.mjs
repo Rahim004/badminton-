@@ -39,6 +39,7 @@ function runtimeFiles() {
   const out = ['styles.css'];
   walk(join(ROOT, 'src'), /\.js$/, out);
   walk(join(ROOT, 'vendor'), /\.(js|LICENSE)$/, out);   // mqtt и peerjs для онлайна, лицензия peerjs
+  walk(join(ROOT, 'assets'), /\.(glb|webp|txt)$/, out);  // 3D-модели, текстуры и их лицензии
   walk(join(ROOT, 'fonts'), /\.woff2$/, out);
   out.push('icons/icon-192.png');                        // favicon (иконки установки PWA и манифест порталам не нужны)
   return out;

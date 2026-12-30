@@ -18,13 +18,13 @@
  *
  * id для тестов: #menu #start #aiSetup #aiGo #playFriends #toProfile #toSettings #pause #resume
  *   #over #again #pauseBtn #profileEdit #profile #friends #transfer #settings #online #lobby
- *   #onlineOver #onlineHud #emoteBtn #dropOverlay #toDownload #dlChip #download #installBtn #dlApk #dlExe
+ *   #toCup #toTraining #cup #cupNext #onlineOver #onlineHud #emoteBtn #dropOverlay #toDownload #download #installBtn #dlApk #dlExe
  */
 import { DIFFICULTY, DIFFICULTY_ORDER, MATCH_FORMATS, CHARACTER_ORDER } from './config.js';
 import { buildControlsSection, loadControls } from './controlsSettings.js';
 import { loadSettings, saveSettings } from './storage.js';
 import * as P from './profile/index.js';
-import { h, seg, icon } from './ui/dom.js';
+import { h, seg, icon, toast } from './ui/dom.js';
 import { heroById } from './ui/heroes.js';
 import { portrait } from './ui/portrait.js';
 import { buildProfileScreens, topBar, plural } from './ui/profileScreens.js';
@@ -32,6 +32,10 @@ import { createOnline, parseRoomHash } from './ui/online.js';
 import { buildDownloadScreen, downloadAvailable, privacyLink } from './ui/download.js';
 import { pwa } from './pwa.js';
 import { platform } from './platform/index.js';
+import { STAGES, cupOpponent, cupStage, loadCup, recordCup, starsFor } from './cup.js';
+import { buildCupScreen, starRow } from './ui/cup.js';
+import { createTraining } from './ui/training.js';
+import { createCutin } from './ui/cutin.js';
 
 const MODE_LABEL = { singles: '1 × 1', doubles: '2 × 2' };
 
@@ -59,8 +63,8 @@ export function createUI(root, handlers = {}) {
   // ------------------------------------------------------------ главное меню
   const meChip = h('button', { class: 'me-chip', id: 'meChip', type: 'button', onclick: () => nav.go(P.hasProfile() ? 'profile' : 'profileEdit') });
   const aiSub = h('span', { class: 'bar-sub', id: 'aiSummary' });
-  const dlBar = h('button', { class: 'bar small dl-menu', id: 'toDownload', type: 'button', onclick: () => nav.go('download') }, icon('download'), h('span', { class: 'bar-label' }, 'Скачать игру'));
-  const dlChip = h('button', { class: 'dl-chip', id: 'dlChip', type: 'button', onclick: () => nav.go('download') }, icon('download'), 'Скачать');
+  const cupSub = h('span', { class: 'bar-sub', id: 'cupSummary' });
+  const dlChip = h('button', { class: 'dl-chip', id: 'toDownload', type: 'button', onclick: () => nav.go('download') }, icon('download'), 'Скачать');
   const menu = h('div', { class: 'screen menu', id: 'menu' },
     h('div', { class: 'menu-wrap' },
       h('div', { class: 'brand' },
@@ -75,9 +79,11 @@ export function createUI(root, handlers = {}) {
         !platform.onlineOk() ? null : h('button', { class: 'bar sky', id: 'playFriends', type: 'button', onclick: () => nav.go('online') },
           h('span', { class: 'bar-label' }, 'Играть с друзьями'), h('span', { class: 'bar-sub' }, 'онлайн, 1 × 1 и 2 × 2')),
         h('div', { class: 'row2' },
+          h('button', { class: 'bar gold', id: 'toCup', type: 'button', onclick: () => nav.go('cup') }, h('span', { class: 'bar-label' }, 'Кубок'), cupSub),
+          h('button', { class: 'bar', id: 'toTraining', type: 'button', onclick: startTraining }, h('span', { class: 'bar-label' }, 'Тренировка'), h('span', { class: 'bar-sub' }, 'удары за 2 минуты'))),
+        h('div', { class: 'row2' },
           h('button', { class: 'bar', id: 'toProfile', type: 'button', onclick: () => nav.go(P.hasProfile() ? 'profile' : 'profileEdit') }, h('span', { class: 'bar-label' }, 'Профиль')),
-          h('button', { class: 'bar', id: 'toSettings', type: 'button', onclick: () => nav.go('settings') }, h('span', { class: 'bar-label' }, 'Настройки'))),
-        dlBar)));
+          h('button', { class: 'bar', id: 'toSettings', type: 'button', onclick: () => nav.go('settings') }, h('span', { class: 'bar-label' }, 'Настройки'))))));
 
   function paintMenu() {
     const p = P.getProfile();
@@ -90,8 +96,11 @@ export function createUI(root, handlers = {}) {
       meChip.style.removeProperty('--kit');
       meChip.append(h('span', { class: 'chip-bust empty' }, icon('plus')), h('span', { class: 'chip-text' }, h('b', {}, 'Создать профиль'), h('small', {}, 'ник, герой, код друга')));
     }
+    const cup = loadCup(), stage = cupStage(cup);
+    cupSub.textContent = stage === STAGES.length ? `${cup.stars.reduce((a, b) => a + b, 0)} из ${STAGES.length * 3} ★` : `Этап ${stage + 1} из ${STAGES.length}`;
+    menu.querySelector('#toTraining').classList.toggle('fresh', !training.trained());
     const canDl = downloadAvailable();   // в установленном приложении кнопки не нужны
-    dlBar.classList.toggle('hidden', !canDl); dlChip.classList.toggle('hidden', !canDl);
+    dlChip.classList.toggle('hidden', !canDl);
     aiSub.textContent = `${MODE_LABEL[settings.mode]}, ${DIFFICULTY[settings.difficulty].label.toLowerCase()}, ${MATCH_FORMATS[settings.format].label.replace('1 гейм ', '')}`;
   }
 
@@ -104,6 +113,21 @@ export function createUI(root, handlers = {}) {
     const p = P.getProfile();
     handlers.onStart?.({ ...settings, characters: [me, ...rest].slice(0, n), kit: p ? { color: p.color, accent: p.accent } : null });
   }
+
+  function startLocal(opts) {
+    const p = P.getProfile();
+    handlers.onStart?.({ mode: 'singles', assist: settings.assist, kit: p ? { color: p.color, accent: p.accent } : null, ...opts });
+  }
+  function startCup(i) {
+    const st = STAGES[i];
+    startLocal({ cup: i, difficulty: st.difficulty, format: { games: 1, points: st.points, cap: st.points + 4 }, characters: [myHero(), cupOpponent(i, myHero())] });
+  }
+  function startTraining() {
+    const me = myHero();
+    startLocal({ training: true, assist: true, difficulty: 'novice', format: { games: 1, points: 99, cap: 99 }, characters: [me, me === 'leo' ? 'timur' : 'leo'] });
+  }
+  const training = createTraining({ onDone() { quit(); nav.go('cup'); toast('Тренировка пройдена. Пора на кубок!'); } });
+  const cupScreen = buildCupScreen(nav, { myHero, play: startCup });
 
   // ------------------------------------------------------------ игра с ИИ: режим и сложность
   const aiHero = h('div', { class: 'ai-hero' });
@@ -146,10 +170,11 @@ export function createUI(root, handlers = {}) {
       h('div', { class: 'set-row' }, h('span', {}, 'Звук'), seg('sound', [[true, 'Вкл'], [false, 'Выкл']], s.sound, v => saveSettings({ sound: v }))),
       h('div', { class: 'set-row' }, h('span', {}, 'Громкость'), vol),
       h('div', { class: 'set-row' }, h('span', {}, 'Эффекты'), seg('reducedMotion', [[false, 'Все'], [true, 'Меньше']], s.reducedMotion, v => saveSettings({ reducedMotion: v }))),
+      h('div', { class: 'set-row' }, h('span', {}, 'Графика'), seg('graphics', [['3d', '3D'], ['toon', '3D-аниме'], ['anime', '2D']], s.graphics, v => saveSettings({ graphics: v }))),
       controlsInSettings,
       h('p', { class: 'note' }, touch
         ? 'Слева — джойстик, справа — кнопки «Удар», «Клир», «Смэш/Дроп», «Сетка». Свайпы включаются в разделе «Управление».'
-        : 'WASD или стрелки — бег, пробел — удар, J — клир, K — смэш или дроп, L — сетка, Esc — пауза.'),
+        : 'WASD или стрелки — бег, пробел — удар, J — клир, K — смэш или дроп, L — сетка, E — коронный удар, Esc — пауза.'),
       platform.langSwitch() ? h('div', { class: 'set-row' }, h('span', {}, 'Язык / Language'), seg('lang', [['ru', 'Русский'], ['en', 'English']], platform.lang(), v => { if (v !== platform.lang()) platform.setLangPref(v); })) : null,
       platform.canLinkOut() ? (() => { const p = privacyLink(); p.firstChild.id = 'privacyLink'; return p; })() : null);
   }
@@ -171,8 +196,10 @@ export function createUI(root, handlers = {}) {
   const overScore = h('div', { class: 'score-big' });
   const overStats = h('p', { class: 'note center' }, '');
   const overRecord = h('p', { class: 'record hidden' }, '');
+  const overStars = h('div', { class: 'over-stars hidden' });
+  const nextBtn = h('button', { class: 'bar go hidden', type: 'button', id: 'cupNext', onclick: () => { quit(); nav.go('cup'); } }, h('span', { class: 'bar-label' }, 'К турниру'));
   const over = h('div', { class: 'screen hidden', id: 'over' },
-    h('div', { class: 'sheet small center' }, overBust, overTitle, overScore, overRecord, overStats,
+    h('div', { class: 'sheet small center' }, overBust, overTitle, overStars, overScore, overRecord, overStats, nextBtn,
       h('button', { class: 'bar go', type: 'button', id: 'again', onclick: () => handlers.onRestart?.() }, h('span', { class: 'bar-label' }, 'Ещё матч')),
       h('button', { class: 'bar', type: 'button', id: 'overMenu', onclick: () => quit() }, h('span', { class: 'bar-label' }, 'В меню'))));
 
@@ -192,10 +219,10 @@ export function createUI(root, handlers = {}) {
   root.append(menu, aiSetup, settingsScreen, pause, over,
     prof.edit.el, prof.view.el, prof.friends.el, prof.transfer.el, download.el,
     online.screens.home.el, online.screens.lobby.el, online.screens.over.el,
-    ...online.layers, pauseBtn, hint);
+    cupScreen.el, training.el, ...online.layers, pauseBtn, hint);
 
   Object.assign(screens, {
-    menu: { el: menu, open: paintMenu },
+    menu: { el: menu, open: paintMenu }, cup: cupScreen,
     aiSetup: { el: aiSetup, open: paintAiSetup },
     settings: { el: settingsScreen, open: paintSettings },
     pause: { el: pause, open: () => { controlsSection.refresh(); pauseNote.classList.toggle('hidden', !online.inMatch); } },
@@ -209,6 +236,7 @@ export function createUI(root, handlers = {}) {
     online.current = name;
     for (const [k, s] of Object.entries(screens)) s.el.classList.toggle('hidden', k !== name);
     pauseBtn.classList.toggle('hidden', name !== null);
+    training.show(name === null);
     online.showHud(name === null && online.inMatch && !online.state.ended);
     platform.gameplay(name === null);   // SDK площадки: идёт ли сам матч (экраны, пауза, итоги — нет)
     if (name && name !== 'pause' && name !== 'over') ui.setHint(null);
@@ -233,7 +261,7 @@ export function createUI(root, handlers = {}) {
     showGameOver(info) {
       if (online.inMatch) { online.showOver({ won: info.won, gameScores: info.gameScores }); return; }
       const p = P.getProfile();
-      overTitle.textContent = info.won ? 'Победа!' : 'Поражение';
+      overTitle.textContent = lastCup && lastCup.firstWin ? 'Кубок ваш!' : info.won ? 'Победа!' : 'Поражение';
       overTitle.classList.toggle('lose', !info.won);
       overBust.textContent = '';
       const heroId = (game && game.human && game.human.character) || myHero();
@@ -241,6 +269,12 @@ export function createUI(root, handlers = {}) {
       overScore.textContent = '';
       for (const g of info.gameScores || []) overScore.append(h('span', { class: 'g' }, h('b', {}, String(g[info.team])), h('i', {}, ':'), h('b', {}, String(g[1 - info.team]))));
       overStats.textContent = info.statsText || '';
+      overStars.classList.toggle('hidden', !lastCup);
+      overStars.textContent = '';
+      if (lastCup) overStars.append(starRow(lastCup.stars));
+      nextBtn.classList.toggle('hidden', !lastCup);
+      over.querySelector('#again').classList.toggle('go', !(lastCup && info.won));
+      nextBtn.classList.toggle('go', !!(lastCup && info.won));
       overRecord.classList.toggle('hidden', !lastRecord);
       overRecord.textContent = lastRecord || '';
       show('over');
@@ -263,14 +297,16 @@ export function createUI(root, handlers = {}) {
     },
     attach(g) {
       game = g;
-      let smashes = 0, matchRef = null;
+      let smashes = 0, matchRef = null, tipT = 0;
+      root.append(createCutin(g));
+      training.attach(g);
       g.on('serveReady', e => {
         if (g.match !== matchRef) { // новый матч: форма из профиля, обнулить счётчики
-          matchRef = g.match; smashes = 0; lastRecord = null;
+          matchRef = g.match; smashes = 0; lastRecord = null; lastCup = null;
           if (g.cfg.kit && g.human) { g.human.color = g.cfg.kit.color; g.human.accent = g.cfg.kit.accent; }
           if (g.cfg.online) online.onGameStarted();
         }
-        if (e.human) {
+        if (e.human && !g.cfg.training) {
           const touch = matchMedia('(pointer: coarse)').matches;
           const c = loadControls();
           ui.setHint(!touch ? 'Подача: пробел — короткая, J — длинная (влево/вправо — направление)'
@@ -279,12 +315,25 @@ export function createUI(root, handlers = {}) {
         } else ui.setHint(null);
       });
       g.on('serve', () => ui.setHint(null));
+      g.on('energyFull', e => {
+        if (e.player !== g.human || g.cfg.training) return;
+        const text = matchMedia('(pointer: coarse)').matches ? 'Коронный удар заряжен: золотая кнопка' : 'Коронный удар заряжен: E';
+        ui.setHint(text);
+        clearTimeout(tipT);
+        tipT = setTimeout(() => { if (hint.textContent && g.human && g.human.energy >= 1 && g.phase !== 'serve') ui.setHint(null); }, 2600);
+      });
       g.on('hit', e => { if (e.type === 'smash' && e.player && e.player === g.human) { smashes++; online.countSmash(); } });
       g.on('matchOver', e => {
         if (online.inMatch || !g.human || g.cfg.humans === 0) return;
+        if (g.cfg.cup != null) {
+          const me = g.human.team, last = e.gameScores[e.gameScores.length - 1];
+          const stars = starsFor({ won: e.winner === me, opp: last[1 - me], points: STAGES[g.cfg.cup].points, perfect: g.human.perfects });
+          lastCup = { stars, firstWin: recordCup(g.cfg.cup, stars).firstWin };
+        }
         const longest = (g.stats.rallies || []).reduce((a, b) => Math.max(a, b), 0);
         const r = P.recordMatch({ won: e.winner === g.human.team, longestRally: longest, smashes });
         lastRecord = r.records.includes('longestRally') ? `Новый рекорд: розыгрыш в ${longest} ${plural(longest, 'удар', 'удара', 'ударов')}` : null;
+        if (lastCup && lastCup.firstWin) lastRecord = 'Открыта форма «Чемпион» — ищите в профиле';
       });
       // Ссылка-приглашение #room-XXXXX — сразу ко входу в комнату.
       if (parseRoomHash()) setTimeout(() => online.handleHash(), 0);
@@ -293,7 +342,7 @@ export function createUI(root, handlers = {}) {
       platform.onJoinRoom(code => { if (online.inMatch) return; if (online.active) online.leave(); nav.go('online', { joinCode: code }); });
     },
   };
-  let lastRecord = null;
+  let lastRecord = null, lastCup = null;
   globalThis.addEventListener && globalThis.addEventListener('hashchange', () => { if (game && parseRoomHash() && !online.inMatch) online.handleHash(); });
   P.onProfileChange(() => { if (current === 'menu') paintMenu(); });
   pwa.onChange(() => { if (current === 'menu') paintMenu(); });

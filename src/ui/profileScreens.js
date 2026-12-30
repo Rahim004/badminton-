@@ -5,6 +5,7 @@
  *   buildProfileScreens(nav) -> { edit, view, friends, transfer }  — каждый {el, open(arg)}
  *   nav: { go(name, arg), back() }
  */
+import { cupWon } from '../cup.js';
 import { h, seg, copyText, toast, icon } from './dom.js';
 import { HEROES, heroById, STAT_LABELS } from './heroes.js';
 import { portrait } from './portrait.js';
@@ -86,6 +87,7 @@ export function buildProfileScreens(nav) {
     function renderKits() {
       kits.textContent = '';
       for (const k of P.KIT_COLORS) {
+        if (k.cup && !cupWon()) continue;
         const on = k.color === draft.color;
         kits.append(h('button', { class: 'kit' + (on ? ' on' : ''), type: 'button', role: 'radio', 'aria-checked': String(on), 'aria-label': k.name, title: k.name, 'data-kit': k.color, style: `--c:${k.color};--a:${k.accent}`,
           onclick: () => { draft.color = k.color; renderKits(); renderStage(); } }));

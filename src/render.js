@@ -46,7 +46,8 @@ function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 const K_MIN = { portrait: 0.86, landscape: 0.8 };
 
 export function createRenderer(canvas) {
-  const ctx = canvas.getContext('2d');
+  const main2d = canvas.getContext('2d');
+  let ctx = main2d;   // пол в 3D рисуется на отдельный холст (см. onFloor)
   const R = {
     canvas, ctx, w: 1, h: 1, dpr: 1,
     camera: { orientation: 'portrait', humanSide: -1, eye: [0, 0, 0], r: [1, 0, 0], u: [0, 0, 1], f: [0, 1, 0], F: 1, ox: 0, oy: 0 },
@@ -139,7 +140,28 @@ export function createRenderer(canvas) {
     canvas.style.height = cssH + 'px';
     R.view.dpr = dpr;
     setupCamera(R.camera.humanSide);
+    if (R.r3d) R.r3d.resize();
   };
+
+  /** Включает/выключает реалистичную 3D-графику; при сбое остаётся рисованная. */
+  R.setGraphics = async function (mode) {
+    R.want3d = mode !== 'anime'; R.style3d = mode === 'toon' ? 'toon' : '3d'; if (R.r3d) R.r3d.setStyle(R.style3d);
+    if (R.want3d && !R.r3d && !R.loading3d) {
+      R.loading3d = true;
+      try {
+        const r3 = await (await import('./render3d/index.js')).createRender3D(R, chars);
+        canvas.before(r3.canvas); r3.setStyle(R.style3d); R.r3d = r3;
+      } catch (e) { R.want3d = false; console.warn('3D недоступно, остаётся рисованная графика:', e); }
+      R.loading3d = false;
+    }
+  };
+
+  function onFloor(draw) {
+    if (!R.use3d) return draw();
+    ctx = R.r3d.floor.getContext('2d');
+    ctx.setTransform(ctx.canvas.width / R.w, 0, 0, ctx.canvas.height / R.h, 0, 0);
+    draw(); ctx = main2d;
+  }
 
   R.attach = function (game) {
     R.game = game;
@@ -201,6 +223,15 @@ export function createRenderer(canvas) {
       ctx.stroke();
       ctx.setLineDash([]); ctx.lineDashOffset = 0;
       ctx.globalAlpha = 1;
+    }
+    // Аура заряженного коронного удара.
+    if (game.specials && game.phase !== 'over') for (const p of game.players) {
+      if (!game.specialReady(p)) continue;
+      const q = project(p.x, p.y, 0), pulse = 0.5 + 0.5 * Math.sin(R.time * 6), r = (0.5 + 0.06 * pulse) * q.s;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, 'rgba(255,210,63,0)'); g.addColorStop(0.6, 'rgba(255,210,63,0.45)'); g.addColorStop(1, 'rgba(255,210,63,0)');
+      ctx.save(); ctx.translate(q.x, q.y); ctx.scale(1, 0.5); ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
     // Метки приземления.
     R.landMarks = R.landMarks.filter(m => (m.t += dt) < 1.6);
@@ -298,7 +329,7 @@ export function createRenderer(canvas) {
 
   // ---------------------------------------------------------------- игрок
   // Персонажи (скелет, анимация, отрисовка) — в render/character.js.
-  const chars = createCharacters(ctx, project, R.camera);
+  const chars = createCharacters(main2d, project, R.camera);
   R.characters = chars; // для тестов/отладки
 
   // ---------------------------------------------------------------- волан
@@ -412,6 +443,19 @@ export function createRenderer(canvas) {
         drawServeGlyph(sx, y0 + ch / 2, left);
       }
     }
+    // Энергия коронного удара — скошенная шкала под именем.
+    if (game.specials) for (let i = 0; i < 2; i++) {
+      const e = Math.max(...game.players.filter(p => p.team === teams[i]).map(p => p.energy));
+      const full = e >= 1, y = y0 + ch + 4, bh = 6, bw = (cw - sw) / 2 - sk - 4, bx = i ? x0 + cw - sk - bw : x0 + 4;
+      const bar = (x, w) => { ctx.beginPath(); ctx.moveTo(x + 3, y); ctx.lineTo(x + w + 3, y); ctx.lineTo(x + w - 1, y + bh); ctx.lineTo(x - 1, y + bh); ctx.closePath(); ctx.fill(); };
+      ctx.fillStyle = C.hudInk; bar(bx, bw);
+      if (e > 0.01) {
+        ctx.fillStyle = full ? '#ffd23f' : colors[i];
+        ctx.globalAlpha = full && !fx.reduced ? 0.75 + 0.25 * Math.sin(R.time * 8) : 1;
+        bar(i ? bx + bw * (1 - e) : bx, bw * e);
+        ctx.globalAlpha = 1;
+      }
+    }
     // Матчбол/геймбол — ярлык под табло.
     if (fx.matchPoint || fx.gamePoint) {
       const txt = tl(fx.matchPoint ? 'МАТЧБОЛ' : 'ГЕЙМБОЛ');
@@ -473,8 +517,14 @@ export function createRenderer(canvas) {
     updateView(game, dt);
     ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    arena.drawBack(ctx, R.view, R.time, game, fx.reduced);
-    drawFloorDynamic(game, dt);
+    if (R.r3d && R.want3d) { R.r3d.sync(game); if (R.r3d.failed) { console.warn(R.r3d.failed); R.want3d = false; } }
+    R.use3d = !!R.r3d && R.want3d && R.r3d.ready(game);
+    if (R.r3d) R.r3d.canvas.style.display = R.use3d ? 'block' : 'none';
+    if (R.use3d) {
+      ctx.clearRect(0, 0, R.w, R.h);
+      const f = R.r3d.floor; f.getContext('2d').setTransform(1, 0, 0, 1, 0, 0); f.getContext('2d').clearRect(0, 0, f.width, f.height);
+    } else arena.drawBack(ctx, R.view, R.time, game, fx.reduced);
+    onFloor(() => drawFloorDynamic(game, dt));
 
     const tau = renderClock(game, dt);
     // Стоп-кадр (hit-stop): всё рисуется с дополнительным отставанием lag.
@@ -492,17 +542,20 @@ export function createRenderer(canvas) {
     const shv = shTau ? { ...sh, x: sh.x + sh.vx * shTau, y: sh.y + sh.vy * shTau, z: Math.max(0.02, sh.z + sh.vz * shTau) } : sh;
     fx.pushTrail(shv);
     // Тень волана.
-    if (sh.state !== 'held' || game.phase === 'serve') shadowAt(shv.x, shv.y, 0.05 + Math.min(0.08, shv.z * 0.01), clamp(0.45 - shv.z * 0.04, 0.12, 0.45));
+    if (sh.state !== 'held' || game.phase === 'serve') onFloor(() => shadowAt(shv.x, shv.y, 0.05 + Math.min(0.08, shv.z * 0.01), clamp(0.45 - shv.z * 0.04, 0.12, 0.45)));
 
     // Сортировка объектов по глубине (дальние — первыми).
     const items = [];
     for (const p of game.players) {
       chars.prepare(p, game, { x: p.x + p.vx * tauV, y: p.y + p.vy * tauV }, animDt);
-      items.push({ d: chars.depth(p), draw: () => chars.draw(p) });
+      if (!R.use3d) items.push({ d: chars.depth(p), draw: () => chars.draw(p) });
     }
+    if (R.use3d) R.r3d.render(game, shv, dt);
+    else {
     items.push({ d: project(0, 0, 0.8).d + (R.camera.orientation === 'portrait' ? 0 : 50), draw: drawNet, net: true });
     for (const it of arena.courtItems(ctx, project, game)) items.push(it);
-    items.push({ d: project(shv.x, shv.y, shv.z).d - 0.05, draw: () => { fx.drawTrail(ctx, project, shv); drawShuttle(shv); } });
+    }
+    items.push({ d: project(shv.x, shv.y, shv.z).d - 0.05, draw: () => { fx.drawTrail(ctx, project, shv); if (!R.use3d) drawShuttle(shv); } });
     items.sort((a, b) => b.d - a.d);
     for (const it of items) it.draw();
 

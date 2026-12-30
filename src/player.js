@@ -44,6 +44,9 @@ export function createPlayer(o) {
     lastSwing: null,           // последняя завершённая (для рендера/звука)
     anim: 0,                   // фаза анимации бега
     frozen: false,             // во время подготовки подачи
+    perfects: 0,               // идеальных ударов за матч
+    energy: 0,                 // заряд коронного удара 0..1
+    reachBonus: 0,             // добавка к досягаемости на время коронного удара
   };
 }
 
@@ -88,7 +91,7 @@ export function findContact(p, shuttle, maxT = TIMING.BUFFER, traj = null) {
   if (shuttle.state !== 'flight') return null;
   const tr = traj || predictTrajectory(shuttle, maxT + 0.02, 1);
   let best = null, bestScore = Infinity;
-  const reachH = PLAYER.REACH, reachL = PLAYER.REACH + PLAYER.LUNGE_REACH;
+  const reachH = PLAYER.REACH, reachL = PLAYER.REACH + PLAYER.LUNGE_REACH + p.reachBonus;
   let prevX = shuttle.x;
   for (const s of tr) {
     const px = prevX; prevX = s.x;

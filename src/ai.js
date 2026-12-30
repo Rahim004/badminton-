@@ -21,7 +21,7 @@
  *   formationFor(game, team) -> 'front-back' | 'side-by-side'
  *   interceptPlan(player, traj, reactionLeft, game) -> Plan | null
  */
-import { DIFFICULTY, PLAYER, TIMING, COURT, ASSIST } from './config.js';
+import { DIFFICULTY, PLAYER, TIMING, COURT, ASSIST, CHARACTERS, STYLE_MODS, SPECIALS, SPECIAL_USE } from './config.js';
 import { predictTrajectory } from './physics.js';
 import { steerTo, requestSwing, maxSpeed, resolveShotType } from './player.js';
 import { chooseTarget } from './shots.js';
@@ -33,12 +33,31 @@ export function createBrain(player, o = {}) {
     player,
     role: o.role || 'ai',
     diffKey,
-    diff: DIFFICULTY[diffKey] || DIFFICULTY.amateur,
+    diff: styled(DIFFICULTY[diffKey] || DIFFICULTY.amateur, player),
     seenHits: -1,        // shuttle.hits, на который уже отреагировали
     reactLeft: 0,
     plan: null,          // {t (abs), x, y, z, type, aimY, leave, standX, standY, swung}
     rePlanAt: 0,
   };
+}
+
+/** Сложность с поправкой на характер героя. */
+function styled(diff, player) {
+  const out = { ...diff };
+  const mods = STYLE_MODS[(CHARACTERS[player.character] || {}).style] || {};
+  for (const k in mods) out[k] *= mods[k];
+  return out;
+}
+
+/**
+ * Каким ударом станет коронный из точки контакта c; null — отсюда он невозможен
+ * (смэшу нужна высота). Иначе энергия не тратится, играется обычный удар.
+ */
+export function specialShot(p, c) {
+  const sp = SPECIALS[p.character];
+  if (!sp) return null;
+  const type = resolveShotType(sp.type, c, p.side);
+  return sp.type === 'smash' && type !== 'smash' ? null : { ...sp, type };
 }
 
 function gauss(rng) {
@@ -209,10 +228,11 @@ export function updateBrain(brain, game, dt) {
     brain.seenHits = sh.hits;
     brain.plan = null;
     const base = brain.role === 'assist' ? ASSIST.reaction : d.reaction;
-    brain.reactLeft = Math.max(0.03, base * (0.8 + game.rng() * 0.4));
+    const sp = game.rally.special;
+    brain.reactLeft = Math.max(0.03, base * (0.8 + game.rng() * 0.4)) + (sp ? sp.delay : 0);
     brain.wrongFoot = null;
     // Обман: соперник «показал» другой удар — теряем время и шагаем не туда.
-    if (brain.role === 'ai' && game.rng() < d.wrongFoot * wrongFootBias(game.rally.lastType)) {
+    if (brain.role === 'ai' && ((sp && sp.fool) || game.rng() < d.wrongFoot * wrongFootBias(game.rally.lastType))) {
       brain.reactLeft += 0.12 + game.rng() * 0.18;
       const s = p.side;
       const deep = ['drop', 'net'].includes(game.rally.lastType);
@@ -247,6 +267,7 @@ export function updateBrain(brain, game, dt) {
       brain.plan = { leave: true, out: true };
     } else {
       const shot = chooseShot(brain, game, plan);
+      if (brain.role === 'ai' && game.specialReady(p) && specialShot(p, plan) && game.rng() < SPECIAL_USE[brain.diffKey]) shot.type = 'special';
       // Встаём так, чтобы волан был сбоку-спереди (сторона ракетки).
       const s = p.side;
       const back = plan.z > 1.9 ? 0.25 : 0.05;
@@ -274,6 +295,7 @@ export function updateBrain(brain, game, dt) {
   if (brain.role === 'ai' && !pl.swung && !p.swing && tLeft <= TIMING.WINDUP + pl.timingNoise + 0.004) {
     pl.swung = true;
     const miss = game.rng() < (d.whiff || 0) * (1.6 - pl.pressure);
+    p.reachBonus = pl.type === 'special' ? SPECIALS[p.character].reach || 0 : 0;
     const res = requestSwing(p, sh, pl.type, pl.aimY, { timingNoise: pl.timingNoise, pressure: pl.pressure, buffer: miss ? 0 : undefined });
     if (!res.ok && res.reason === 'whiff') {
       brain.plan = { leave: true };

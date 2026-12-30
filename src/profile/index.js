@@ -28,6 +28,7 @@
  *   onProfileChange(fn) -> unsubscribe
  */
 import { loadJSON, saveJSON } from '../storage.js';
+import { loadCup, recordCup } from '../cup.js';
 
 const PROFILE_KEY = 'volan.profile';
 const FRIENDS_KEY = 'volan.friends';
@@ -45,6 +46,7 @@ export const KIT_COLORS = [
   { color: '#ff7043', accent: '#8c2a0b', name: 'Пламя' },
   { color: '#f2f4f8', accent: '#1c2a5c', name: 'Белая' },
   { color: '#2a2f45', accent: '#ffd23f', name: 'Ночь' },
+  { color: '#ffe27a', accent: '#b3122f', name: 'Чемпион', cup: true },   // награда за «Кубок Волана»
 ];
 export function kitAccent(color) {
   const k = KIT_COLORS.find(k => k.color.toLowerCase() === String(color || '').toLowerCase());
@@ -238,7 +240,7 @@ function checksum(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (Math.i
 export function exportProfile() {
   const p = getProfile();
   if (!p) return '';
-  const body = b64encode(JSON.stringify({ v: 1, p, f: loadFriends() }));
+  const body = b64encode(JSON.stringify({ v: 1, p, f: loadFriends(), c: loadCup().stars }));
   return EXPORT_PREFIX + body + '.' + checksum(body);
 }
 
@@ -257,5 +259,6 @@ export function importProfile(str) {
   saveJSON(PROFILE_KEY, p);
   const friends = Array.isArray(data.f) ? data.f.map(sanitizeFriend).filter(Boolean) : [];
   saveFriends(friends);
+  if (Array.isArray(data.c)) data.c.slice(0, 5).forEach((n, i) => recordCup(i, N(n)));   // в старых кодах кубка нет
   return { ok: true, profile: p };
 }

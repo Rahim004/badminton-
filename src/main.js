@@ -20,6 +20,7 @@
 import { PHYSICS } from './config.js';
 import { createGame } from './game.js';
 import { createRenderer } from './render.js';
+import { loadSettings } from './storage.js';
 import { createInput, screenDirToWorldAt } from './input.js';
 import { loadControls, onControlsChange } from './controlsSettings.js';
 import { createUI } from './ui.js';
@@ -47,6 +48,7 @@ let paused = false;
 let frozen = false;     // для тестов
 let speed = 1;
 let lastOpts = null;
+let slowLeft = 0;       // замедление «вау»-моментов: остаток, с реального времени (только без сети)
 
 const ui = createUI(uiRoot, {
   onStart(opts) { audio.unlock(); start(opts); },
@@ -56,6 +58,8 @@ const ui = createUI(uiRoot, {
   onQuit() { if (game.netDriver) game.netDriver.leave(); running = false; paused = false; game.phase = 'idle'; ui.showMenu(); },
 });
 ui.attach(game);
+renderer.setGraphics(loadSettings().graphics);
+addEventListener('volan:settings', e => renderer.setGraphics(e.detail.graphics || '3d'));
 watchDom(document.body);   // английский интерфейс на порталах (на ru — ничего не делает)
 
 let controls = loadControls();
@@ -64,7 +68,7 @@ onControlsChange(c => { controls = c; input.setControls(c); if (game.cfg) game.c
 function start(opts) {
   lastOpts = { ...opts };
   game.startMatch({ humans: 1, seed: (Math.random() * 2 ** 31) | 0, assistStrength: controls.assist, ...opts });
-  running = true; paused = false; game.paused = false;
+  running = true; paused = false; game.paused = false; slowLeft = 0;
   ui.hideAll();
 }
 
@@ -76,6 +80,9 @@ function setPaused(p) {
   if (p) ui.showPause(); else ui.hideAll();
 }
 
+game.on('special', () => { if (!renderer.fx.reduced) slowLeft = 0.45; });
+game.on('point', e => { if (e.result && e.result.matchWon && !renderer.fx.reduced) slowLeft = 0.9; });
+
 game.on('matchOver', e => {
   const team = game.human ? game.human.team : 0;
   const st = game.stats;
@@ -84,13 +91,14 @@ game.on('matchOver', e => {
   setTimeout(() => {
     if (game.match !== ended) return;   // уже начался новый матч (быстрый онлайн-реванш)
     running = false;
-    ui.showGameOver({ won: e.winner === team, team, gameScores: e.gameScores, statsText: `Розыгрышей: ${st.rallies.length} · средняя длина: ${avg} уд. · идеальных: ${st.perfect}` });
+    ui.showGameOver({ won: e.winner === team, team, gameScores: e.gameScores, statsText: `Розыгрышей: ${st.rallies.length} · средняя длина: ${avg} уд. · идеальных: ${game.human ? game.human.perfects : st.perfect}` });
   }, 900);
 });
 
 // ------------------------------------------------------------ ввод → игра
 function applyInput(frameDt) {
   const cmd = input.poll(frameDt);
+  input.state.special = running && !!game.human && game.specialReady(game.human);
   if (cmd.pause && running) setPaused(!paused);
   if (!running || paused) return;
   const h = game.human;
@@ -99,6 +107,7 @@ function applyInput(frameDt) {
   game.setHumanMove(w.x, w.y, cmd.held);
   for (const s of cmd.shots) {
     audio.unlock();
+    if (s.type === 'special' && !game.specials) s.type = 'smart';   // в онлайне коронных нет
     // Направление удара: поперечная (мировая y) составляющая джойстика/клавиш/свайпа.
     const sy = s.source === 'swipe' || s.source === 'tap' ? 0 : (s.dirY || 0);
     const d = screenDirToWorldAt(renderer, s.dirX || 0, sy, h ? h.x : null, h ? h.y : null);
@@ -154,7 +163,9 @@ function frame(now) {
   const nd = game.netDriver;
   const online = !!(nd && nd.online);
   if (running && (!paused || online) && !frozen && !(nd && nd.replacesSim)) {
-    acc += frameDt * speed;
+    const slow = slowLeft > 0 && !nd ? 0.35 : game.cfg.training ? 0.8 : 1;
+    slowLeft = Math.max(0, slowLeft - frameDt);
+    acc += frameDt * speed * slow;
     let n = 0;
     while (acc >= DT && n < 40) { game.step(DT); acc -= DT; n++; }
     if (n >= 40) acc = 0;

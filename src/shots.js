@@ -82,7 +82,7 @@ export function solveLaunch(from, target, type, opts = {}) {
   // Дистанция до сетки по направлению удара.
   let dNet = Infinity;
   if (Math.sign(from.x) !== Math.sign(target.x) && Math.abs(ux) > 1e-6) dNet = -from.x / ux;
-  const maxSpeed = Math.min(spec.maxSpeed, opts.maxSpeed ?? spec.maxSpeed);
+  const maxSpeed = Math.min(spec.maxSpeed, opts.maxSpeed ?? spec.maxSpeed) * (opts.boost || 1);
   const minNet = COURT.NET_HEIGHT + spec.minNetClear;
   const costFn = COSTS[spec.apex];
   let best = null, bestCost = Infinity;
@@ -172,6 +172,7 @@ const FALLBACK = {
  * @param {{power:number,control:number}} [p.stats]
  * @param {number} [p.aimError]   σ разброса, м (до учёта качества)
  * @param {number} [p.netClear]   желаемый запас над сеткой
+ * @param {number} [p.boost]      множитель предельной скорости (коронные удары)
  * @param {()=>number} [p.rng]
  */
 export function planShot(p) {
@@ -196,8 +197,8 @@ export function planShot(p) {
     if (t === 'clear' || t === 'lift') target.x -= -p.side * (1 - q) * 2.0;
     // Не позволяем цели переехать на свою сторону.
     if (Math.sign(target.x) !== -p.side) target.x = -p.side * 0.3;
-    const opts = {};
-    if (t === 'smash') opts.speed = SHOTS.smash.maxSpeed * (0.66 + 0.3 * stats.power) * (0.7 + 0.3 * q);
+    const opts = { boost: p.boost };
+    if (t === 'smash') opts.speed = SHOTS.smash.maxSpeed * (0.66 + 0.3 * stats.power) * (0.7 + 0.3 * q) * (p.boost || 1);
     if (t === 'clear') opts.apex = p.apex ?? 6.2;
     if (t === 'lift' || t === 'serveLong') opts.apex = p.apex ?? 6.6;
     if (t === 'drop') opts.netClear = (p.netClear ?? 0.25) + (1 - q) * 0.45;

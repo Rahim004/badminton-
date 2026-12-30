@@ -11,7 +11,7 @@
  *     уточняет его (вверх длинный — клир, вверх короткий — сетка, вниз — смэш/дроп,
  *     вбок — направление).
  * Клавиатура: WASD/стрелки — бег; J/Z — клир, K/X — смэш/дроп, L/C — сетка,
- *   пробел/Shift/Enter — умный удар/подача; Esc/P — пауза.
+ *   E/V — коронный удар; пробел/Shift/Enter — умный удар/подача; Esc/P — пауза.
  *
  * Команды выдаются в ЭКРАННЫХ координатах (x вправо, y вверх);
  * перевод в мир — screenDirToWorldAt() (локально в точке игрока).
@@ -33,7 +33,7 @@
 import { loadControls, CONTROL_DEFAULTS } from './controlsSettings.js';
 
 const SHOT_KEYS = {
-  KeyJ: 'clear', KeyK: 'smashdrop', KeyL: 'net', Space: 'smart',
+  KeyE: 'special', KeyV: 'special', KeyJ: 'clear', KeyK: 'smashdrop', KeyL: 'net', Space: 'smart',
   KeyZ: 'clear', KeyX: 'smashdrop', KeyC: 'net', ShiftLeft: 'smart', ShiftRight: 'smart', Enter: 'smart', NumpadEnter: 'smart',
 };
 const MOVE_KEYS = {
@@ -74,7 +74,11 @@ export function computeLayout(w, h, controls = CONTROL_DEFAULTS) {
     if (mirrored) x = w - x;
     buttons.push({ ...b, x, y, r });
   }
-  return { w, h, mirrored, joySide: mirrored ? 'right' : 'left', buttons, hudH: portrait ? 74 : 56 };
+  // Коронный удар — внешняя дуга; видна, только когда заряжена (state.special).
+  const ds = base + rs * 3 + Math.max(10, base * 0.24) + 10, as = 160 * Math.PI / 180;
+  const sx = cx + Math.cos(as) * ds;
+  const special = { id: 'special', type: 'special', label: 'Коронный', x: mirrored ? w - sx : sx, y: cy - Math.sin(as) * ds, r: rs * 1.1 };
+  return { w, h, special, mirrored, joySide: mirrored ? 'right' : 'left', buttons, hudH: portrait ? 74 : 56 };
 }
 
 /**
@@ -105,6 +109,7 @@ export function createInput(el, opts = {}) {
     joystick: { active: false, id: null, bx: 0, by: 0, kx: 0, ky: 0, radius: 58, mag: 0, t0: 0 },
     gestures: [],          // след свайпа {x0,y0,x1,y1,age}
     touchSeen: false,
+    special: false,        // коронный удар заряжен (ставит main.js)
     keys: new Set(),
     controls: opts.controls || loadControls(),
     layout: null,
@@ -169,6 +174,7 @@ export function createInput(el, opts = {}) {
     const L = layout();
     const joySide = L.joySide === 'left' ? x < r.width * 0.5 : x >= r.width * 0.5;
     const j = state.joystick;
+    if (state.special && (state.touchSeen || coarse()) && Math.hypot(x - L.special.x, y - L.special.y) < L.special.r * 1.3) { pressButton(L.special, e.pointerId); return; }
     if (buttonsVisible()) {
       const b = hitButton(L, x, y);
       if (b) { pressButton(b, e.pointerId); return; }

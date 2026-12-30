@@ -18,6 +18,8 @@
  *   'game'       {winner, games, gameScores}
  *   'sides'      {teamSides}
  *   'matchOver'  {winner, games, gameScores}
+ *   'special'    {player, type}         — коронный удар (сразу после 'hit'; только матчи с ИИ)
+ *   'energyFull' {player}               — коронный удар заряжен
  *
  * Публичный API (не менять сигнатуры):
  *   createGame(opts) -> Game
@@ -47,12 +49,12 @@
  *   game.onPreStep = fn(game, dt) — вызывается в начале каждого тика (после game.time += dt);
  *   game.lastLaunch — {t, id, hits} последний вылет волана (для сети).
  */
-import { PHYSICS, PLAYER, FLOW, TIMING, MATCH_FORMATS, DIFFICULTY, COURT, CHARACTER_ORDER, DOUBLES_MOD } from './config.js';
+import { PHYSICS, PLAYER, FLOW, TIMING, MATCH_FORMATS, DIFFICULTY, COURT, CHARACTER_ORDER, DOUBLES_MOD, ENERGY, SPECIALS } from './config.js';
 import { createShuttle, stepShuttle, predictLanding, predictTrajectory } from './physics.js';
 import { createMatch, servingInfo, awardRally, judgeLanding, serviceBox, halfWidth } from './rules.js';
 import { createPlayer, updatePlayer, placePlayer, cancelSwing, resolveShotType, requestSwing, findContact } from './player.js';
 import { planShot } from './shots.js';
-import { createBrain, updateBrain, chooseServe, interceptPlan } from './ai.js';
+import { createBrain, updateBrain, chooseServe, interceptPlan, specialShot } from './ai.js';
 
 /** Базовая вероятность грубой ошибки человека (растёт при плохом тайминге/давлении). */
 const HUMAN_BLUNDER = 0.06;
@@ -130,6 +132,7 @@ export function createGame(opts = {}) {
       hi.active = hi.mag > 0.02 || !!held;
     },
     humanShot(type = 'smart', aimY = null) {
+      if (type === 'special' && !(game.human && game.specialReady(game.human))) type = 'smart';   // не заряжен — обычный удар, а не промах
       // Повторное нажатие, пока удар ждёт в буфере, не сбрасывает время первого
       // (иначе «долбёжка» давала бы идеальный тайминг), а только уточняет удар.
       const ps = game.pendingShot;
@@ -174,6 +177,9 @@ export function createGame(opts = {}) {
       game.aiControlsHuman = !!on;
       for (const b of game.brains) if (isHumanCtl(b.player)) b.role = on ? 'ai' : 'assist';
     },
+    /** Коронные удары есть в этом матче (в онлайне — нет). */
+    get specials() { return !game.cfg.online && !Array.isArray(game.cfg.controllers); },
+    specialReady(p) { return game.specials && p.energy >= 1 && !(game.cfg.training && p !== game.human); },
     snapshot() { return snapshot(game); },
   };
   if (opts && Object.keys(opts).length) startMatch(game, opts);
@@ -240,11 +246,12 @@ function enterServe(game) {
   game.phase = 'serve';
   clearShots(game);
   game.serveQueued = null;
-  game.rally = { lastType: null, lastTarget: null, lastHitter: -1, shots: [] };
+  game.rally = { lastType: null, lastTarget: null, lastHitter: -1, shots: [], special: null };
   const sh = game.shuttle;
   Object.assign(sh, createShuttle());
   for (const p of game.players) {
     cancelSwing(p);
+    p.reachBonus = 0;
     p.side = m.teamSides[p.team];
     p.frozen = true;
     p.input.mx = p.input.my = 0;
@@ -377,7 +384,8 @@ function doHit(game, p) {
   const side = p.side;
   const dist = Math.hypot(sh.x - p.x, sh.y - p.y);
   const okState = sh.state === 'flight' && sh.lastHitTeam !== p.team && Math.sign(sh.x) === side;
-  const okReach = dist <= (PLAYER.REACH + PLAYER.LUNGE_REACH) * 1.15 + 0.15 && sh.z >= PLAYER.REACH_LOW * 0.5 && sh.z <= PLAYER.REACH_HIGH + PLAYER.JUMP_REACH + 0.15;
+  const okReach = dist <= (PLAYER.REACH + PLAYER.LUNGE_REACH) * 1.15 + 0.15 + p.reachBonus && sh.z >= PLAYER.REACH_LOW * 0.5 && sh.z <= PLAYER.REACH_HIGH + PLAYER.JUMP_REACH + 0.15;
+  p.reachBonus = 0;
   if (!okState || !okReach) {
     w.whiff = true;
     game.stats.whiffs++;
@@ -387,7 +395,8 @@ function doHit(game, p) {
   const isAI = !isHumanCtl(p) || game.aiControlsHuman;
   const brain = brainOf(game, p);
   const c = { x: sh.x, y: sh.y, z: sh.z };
-  const type = resolveShotType(w.type, c, side);
+  const sp = w.type === 'special' && game.specialReady(p) ? specialShot(p, c) : null;
+  const type = sp ? sp.type : resolveShotType(w.type === 'special' ? 'smart' : w.type, c, side);
   const aimY = w.aimY ?? smartAim(game, p);
   const diff = brain.diff;
   // Давление: быстрый входящий волан, удар на бегу, низкий контакт — хуже качество.
@@ -397,30 +406,45 @@ function doHit(game, p) {
   q *= 1 - clamp((vin - 9) / 40, 0, 0.45);
   q *= 1 - clamp((pv - 2.2) / 8, 0, 0.25);
   if (c.z < 0.45) q *= 0.85;
+  if (sp) q = 1;
   w.pressureQuality = q;
   const plan = planShot({
     type, from: c, side, aimY, mode: game.match.mode,
     quality: q, stats: p.stats,
-    aimError: isAI ? diff.aimError : 0.2,
-    netClear: isAI ? netClearFor(type, diff) : undefined,
+    aimError: sp ? 0.08 : isAI ? diff.aimError : 0.2,
+    netClear: sp ? sp.netClear : isAI ? netClearFor(type, diff) : undefined,
+    target: sp && sp.depth ? { x: -side * sp.depth, y: Math.max(-1, Math.min(1, aimY * 1.3)) * halfWidth(game.match) * 0.84 } : undefined,
+    apex: sp ? sp.apex : undefined, boost: sp ? sp.boost : undefined,
     rng: game.rng,
   });
   if (!plan) { w.whiff = true; game.stats.whiffs++; game.emit('whiff', { player: p }); return; }
   let { vx, vy, vz } = plan.launch;
   // Грубая ошибка: недобор (в сетку) или перебор (в аут). Чаще при плохом тайминге.
   const blunderP = (isAI ? diff.blunder : HUMAN_BLUNDER) * (0.4 + 2.5 * (1 - q));
-  if (game.rng() < blunderP) {
+  if (!sp && game.rng() < blunderP) {
     const short = plan.type === 'net' || plan.type === 'drop' || game.rng() < 0.5;
     const f = short ? 0.72 + game.rng() * 0.12 : 1.08 + game.rng() * 0.08;
     vx *= f; vy *= f; vz *= f;
     if (!short) vy += (game.rng() - 0.5) * 3;
   }
   launch(game, p, vx, vy, vz, plan.type, plan.target);
+  game.rally.special = sp;
+  if (sp) p.energy = 0;
+  else addEnergy(game, p, w.timing === 'perfect' ? ENERGY.PERFECT : ENERGY.HIT);
   updateHumanPressure(game);
   game.stats.hits++;
-  if (w.timing === 'perfect') game.stats.perfect++;
+  if (w.timing === 'perfect') { game.stats.perfect++; p.perfects++; }
   w.resolvedType = plan.type;
-  game.emit('hit', { player: p, type: plan.type, quality: q, timing: w.timing, speed: plan.launch.speed, jump: w.jump, lunge: w.lunge, target: plan.target });
+  game.emit('hit', { player: p, type: plan.type, quality: q, timing: w.timing, speed: plan.launch.speed, jump: w.jump, lunge: w.lunge, target: plan.target, asked: w.type });
+  if (sp) game.emit('special', { player: p, type: plan.type });
+}
+
+/** Заряд коронного удара; выносливые копят быстрее. */
+function addEnergy(game, p, v) {
+  if (!game.specials || p.energy >= 1) return;
+  const ai = !isHumanCtl(p) || game.aiControlsHuman;
+  p.energy = Math.min(1, p.energy + v * (0.4 + 0.75 * p.stats.stamina) * (ai ? ENERGY.AI_MUL : 1));
+  if (p.energy >= 1) game.emit('energyFull', { player: p });
 }
 
 /**
@@ -453,7 +477,7 @@ function endRally(game, landing) {
   game.stats.points[j.winner]++;
   const result = awardRally(m, j.winner);
   game.lastPoint = { winner: j.winner, reason: j.reason, rallyLength: len, x: landing.x, y: landing.y };
-  for (const p of game.players) { if (p.swing) cancelSwing(p); }
+  for (const p of game.players) { if (p.swing) cancelSwing(p); if (p.team !== j.winner) addEnergy(game, p, ENERGY.POINT_LOST); }
   game.emit('point', { winner: j.winner, reason: j.reason, score: m.score.slice(), games: m.games.slice(), result, rallyLength: len });
   if (result.gameWon) game.emit('game', { winner: result.gameWinner, games: m.games.slice(), gameScores: m.gameScores.slice() });
   if (result.switchSides) game.emit('sides', { teamSides: m.teamSides.slice() });
@@ -577,6 +601,7 @@ function assistLevel(game) {
 function updateHumanShot(game, p, sh, ctl = game._lc) {
   const incoming = sh.state === 'flight' && sh.lastHitTeam !== p.team;
   const ps = ctl.pendingShot;
+  if (!p.swing) p.reachBonus = ps && ps.type === 'special' ? SPECIALS[p.character].reach || 0 : 0;
   // Индикатор тайминга (через тик — дёшево).
   if (ctl !== game._lc) { /* индикатор тайминга удалённый игрок считает у себя */ }
   else if (incoming && !p.swing) {

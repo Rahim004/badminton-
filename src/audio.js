@@ -217,6 +217,8 @@ export function createAudio() {
         if (!game.human) return;
         play(e.winner === humanTeam() ? 'victory' : 'defeat', { delay: 0.55 });
       });
+      on('special', () => { play('riser', { gain: 1 }); play('boom', { gain: 0.9, delay: 0.02 }); play('shing', { gain: 1, delay: 0.05, rate: 0.85 }); play('cheer', { delay: 0.25 }); });
+      on('energyFull', e => { if (e.player === game.human) play('shing', { gain: 0.7, rate: 1.25 }); });
       on('serveReady', onServeReady);
       on('serve', () => { mood.hush = Math.max(0, mood.hush - 0.5); });
       startLoop();

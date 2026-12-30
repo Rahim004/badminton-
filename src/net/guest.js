@@ -30,6 +30,8 @@ const REACH_HORIZON = 0.75;
 const SERVE_WINDUP = 0.16;
 const ASSIST_LEVELS = { off: [0, 0], light: [0.75, 0.22], strong: [1, 0.45] };
 const HIST = 512;
+/** Наибольший сдвиг своего игрока на экране за кадр в розыгрыше, м (бег при 60 к/с — около 0.08). */
+const MAX_STEP = 0.2;
 
 /** ГПСЧ «без ошибки»: gauss() из shots.js даёт 0 (u=0.5, v=0.25). */
 function zeroRng() { let k = 0; return () => (k++ % 2 === 0 ? 0.5 : 0.25); }
@@ -433,15 +435,20 @@ export function createGuestView(game, o) {
       if ((r.whiffN | 0) > (p._whiffSeen | 0)) { p._whiffSeen = r.whiffN; p.lastSwing = { type: 'smart', kind: 'overhead', t: 0, whiff: true }; }
       p.anim = (p.anim || 0) + Math.hypot(p.vx, p.vy) * G.frameDt * 2.2;
     }
+    // Фаза: по снимку на V, но полёт волана у нас может уже начаться.
+    const ph = pr.k < 0.5 ? pr.a.phase : pr.b.phase;
     // Свой — из предсказания + плавное гашение поправки.
     const s = G.sim;
     const k = Math.exp(-G.frameDt / 0.12);
     G.off.x *= k; G.off.y *= k;
+    // Долгий кадр: за раз показываем не больше MAX_STEP, остаток догоняем тем же гашением.
+    if (game.phase === 'rally' && ph === 'rally') {
+      const dx = s.x + G.off.x - me.x, dy = s.y + G.off.y - me.y, j = Math.hypot(dx, dy);
+      if (j > MAX_STEP) { G.off.x -= dx * (1 - MAX_STEP / j); G.off.y -= dy * (1 - MAX_STEP / j); }
+    }
     me.x = s.x + G.off.x; me.y = s.y + G.off.y; me.z = s.z; me.vx = s.vx; me.vy = s.vy;
     me.action = s.action; me.actionTimer = s.actionTimer; me.swing = s.swing; me.lastSwing = s.lastSwing;
     me.frozen = s.frozen; me.anim = s.anim; me.side = s.side; me.facing = -s.side; me.speedMul = s.speedMul;
-    // Фаза: по снимку на V, но полёт волана у нас может уже начаться.
-    const ph = pr.k < 0.5 ? pr.a.phase : pr.b.phase;
     if (!G.over) game.phase = ph;
   }
 

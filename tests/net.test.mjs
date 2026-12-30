@@ -132,7 +132,7 @@ function botPress(p, sh, rnd, st, press) {
   if (c && c.t <= Math.max(st.planned.delay, 0.125)) { press(); st.planned.delay = -1; }   // findContact держит c.t около WINDUP
 }
 
-function runOnline({ lat, jit, loss, seconds, mode = 'singles', seed = 11 }) {
+function runOnline({ lat, jit, loss, seconds, mode = 'singles', seed = 11, hitch = 0 }) {
   const rnd = (() => { let s = seed * 7919 + 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
   const cfg = { mode, format: 'short', difficulty: 'amateur', seed, assist: true, assistStrength: 'strong', characters: mode === 'doubles' ? ['timur', 'kai', 'mira', 'leo'] : ['timur', 'mira'] };
   const hostCtl = mode === 'doubles' ? ['human', 'ai', 'remote', 'ai'] : ['human', 'remote'];
@@ -153,7 +153,7 @@ function runOnline({ lat, jit, loss, seconds, mode = 'singles', seed = 11 }) {
   guest.on('hit', e => { if (e.player === guest.human && !e.serve) gHits.local++; });
   const gEvents = {}; for (const n of C.EVENTS) guest.on(n, () => { gEvents[n] = (gEvents[n] || 0) + 1; });
   let acc = 0, sendAcc = 0, maxJump = 0, maxShJump = 0, lastP = null, lastSh = null, lastPhase = '';
-  const frame = 1 / 60;
+  const frame = 1 / 60; let held = 0;
   for (let f = 0; f < seconds * 60; f++) {
     now += frame;
     for (const m of up.due(now)) { const inp = C.decodeInput(m); if (inp) { peer.ea = Math.max(peer.ea, inp.ea); drv.input(gid, inp, now * 1000); } }
@@ -174,7 +174,8 @@ function runOnline({ lat, jit, loss, seconds, mode = 'singles', seed = 11 }) {
       if (sh && sh.held && si && si.serverTeam === view.sim.team && si.serverIdx === view.sim.idx && rnd() < 0.02) guest.humanShot('smart', null);
       if (sh && !sh.held) botPress(view.sim, sh, rnd, gb, () => guest.humanShot('smart', null));
     }
-    view.frame(frame);
+    if (hitch && f % 180 < hitch) { held += frame; continue; }   // вкладка гостя «задумалась»: кадра нет
+    view.frame(frame + held); held = 0;
     // Плавность своего игрока и волана на экране гостя.
     const me = guest.human;
     if (lastP && guest.phase === lastPhase && guest.phase === 'rally') maxJump = Math.max(maxJump, Math.hypot(me.x - lastP.x, me.y - lastP.y));
@@ -204,6 +205,12 @@ test('онлайн 1×1 при пинге 200 мс + джиттер + 5% пот�
   assert.ok(r.gHits.perfect / Math.max(1, r.gHits.n) > 0.3, 'хорошо рассчитанное нажатие — «идеально» и у хоста: ' + JSON.stringify(r.gHits));
   assert.ok(r.maxJump < 0.2, 'свой игрок без рывков (макс. сдвиг за кадр ' + r.maxJump.toFixed(3) + ' м)');
   console.log('  lat100', JSON.stringify({ score: r.host.match.score, gHits: r.gHits, info: r.view.info(), maxJump: r.maxJump, maxShJump: r.maxShJump, ev: r.gEvents }));
+});
+
+test('долгие кадры у гостя (0,3 с): свой игрок не перескакивает, счёт совпадает', () => {
+  const r = runOnline({ lat: 0.1, jit: 0.04, loss: 0.05, seconds: 60, seed: 23, hitch: 18 });
+  assert.deepEqual(r.guest.match.score, r.host.match.score);
+  assert.ok(r.maxJump < 0.21, 'макс. сдвиг за кадр ' + r.maxJump.toFixed(3) + ' м');
 });
 
 test('онлайн 2×2 (2 человека + 2 ИИ) при пинге 300 мс: счёт совпадает', () => {
